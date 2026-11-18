@@ -1,7 +1,7 @@
 # 防跑偏硬约束（Hard Constraints）
 
-> 源：`documentation/best-practices/` 下各篇——`aggregate-structure.md`（约束 15：包落点判据）、`aggregate-identification.md`（约束 13：跨聚合只持 ID）、`enum-value.md`（E1~E3 枚举基础类型）、`aggregate-evolution-design.md` 与 `order-rule-pattern.md`（旧快照机制）、`registry-design.md`（注册表 public / INSTANCE）、`event-modeling.md`（事件过去式 / buildEvent）、`aggregate-design.md`（聚合根规范 / 零基础设施依赖）、`application-collaboration.md`（约束 10 / 11 / 16：应用服务落点与注入白名单）、`event-subscriber-pattern.md`（约束 17：订阅三要素与同聚合绑定）、`projection-design.md`（E4：投影领域类型边界）。本卡为上述篇章的集中蒸馏清单，供 S4 自检与 S7 评审逐条核对。
-> 派生时间：2026-11-08（新增 E4：投影领域类型边界；源登记 12 篇） · 框架版本：2.1.0
+> 源：`documentation/best-practices/` 下各篇——`aggregate-structure.md`（约束 15：包落点判据）、`aggregate-identification.md`（约束 13：跨聚合只持 ID）、`enum-value.md`（E1~E3 枚举基础类型）、`aggregate-evolution-design.md` 与 `order-rule-pattern.md`（旧快照机制）、`registry-design.md`（注册表 public / INSTANCE）、`event-modeling.md`（事件过去式 / buildEvent）、`aggregate-design.md`（聚合根规范 / 零基础设施依赖）、`application-collaboration.md`（约束 10 / 11 / 16：应用服务落点与注入白名单）、`event-subscriber-pattern.md`（约束 17：订阅三要素与同聚合绑定）、`projection-design.md`（E4：投影领域类型边界）、`multi-module-layout.md`（约束 18：模块依赖方向；约束 9 的模块级双检）。本卡为上述篇章的集中蒸馏清单，供 S4 自检与 S7 评审逐条核对。
+> 派生时间：2026-11-17（新增约束 18 与约束 9 双检；源登记 13 篇） · 框架版本：2.1.0
 > **用途**：S4 生成后自检逐条核对；S7 评审逐条检查。任一条不满足即修正后重新核对。
 
 ## 通用红线（所有聚合代码通用）
@@ -16,7 +16,7 @@
 | 6 | 创建事件按 **ID 是否已确定**分两种写法：① **ID 构造时已确定**（构造内已 `setEntityId`，ID 由调用方传入）→ 直接 `collectEvent(XxxEvent.buildEvent(this))`；② **ID 构造期尚未确定**（ID 由框架后置生成 / 构造未调 `setEntityId`）→ 用**延迟事件** `() -> XxxEvent.buildEvent(this)` | 情形 ② 写成直接构造 → 事件定格错误标识（ID 为 null）；情形 ① 用延迟写法虽不报错，但无必要 |
 | 7 | 事件命名过去式，经 `buildEvent` 工厂构造，不带业务快照 | 语义失真、快照膨胀过期 |
 | 8 | 聚合根禁用 `@Data` / `@EqualsAndHashCode` / `@Builder`，用 `@Getter` + `@Setter(PROTECTED)` + `@NoArgsConstructor(PROTECTED)` | 破坏等同性、构造副作用丢失 |
-| 9 | `domain/{agg}` 零基础设施依赖，无 Spring / MyBatis / MQ 导入 | 领域层被技术细节污染 |
+| 9 | `domain/{agg}` 零基础设施依赖，无 Spring / MyBatis / MQ 导入；**分层多模块工程叠加模块级双检**：`{app}-domain` 的 pom 亦不得声明这些依赖（单模块工程只做源码级检查） | 领域层被技术细节污染；拆了模块却未真正隔离 |
 | 10 | 每个操作独立 `{Action}Input`，不复用同一 DTO | 大对象共用导致字段冗余与空值陷阱 |
 | 11 | Updater / Factory 不校验、不持久化、不发事件 | 打断 `execute` 模板顺序 |
 | 12 | `satisfiesRule` 收集后必须显式抛异常（`execute` 模板已内置） | 校验通过却不中断，脏数据落库 |
@@ -25,6 +25,7 @@
 | 15 | 新类的包落点按 `bp/aggregate-structure.md` 落点判据表执行：参数对象（`IParamObject`）落 `domain/{agg}/param/` 不落 `model/`；枚举 `model/enums/`、值对象 `model/valueobject/`、事件 `event/`；应用层 Input 留 `application/{agg}/input/`，即使实现 `IParamObject` 也不入领域层 | 包失去语义导航，生成期只能临场决策（Coupon 走查已因此返工），评审无法机械核对 |
 | 16 | 应用服务落点与注入白名单：`{Agg}WriteService` / `{Agg}ReadService` 落 `application/{agg}/` **根层**，不进 `service/`；`service/` 只放实现 `@DomainService` 契约的类；两服务互不注入；写侧不注入投影源 / `Projector` / `Reducer` / ES·Redis 客户端，读侧不注入写仓储 / `IEventManager` / Updater / `WriteService` | 目录语义失效；读写边界消失，读路径可发事件或改聚合，污染写一致性 |
 | 17 | 订阅三要素齐备与同聚合绑定：①契约（`I{X}Handle` + `@DomainService(EVENT_SUBSCRIBER, targetName=事件简单类名)`）②实现（`application/{agg}/service/`，注解按 category）③ `subscriber/` 注册行，三者缺一即不成立；`subscriber/` 只放 `{Agg}EventSubscriberRegistry`；注册表只登记本聚合 `domain/{agg}/event/` 的事件与本聚合实现 | 框架不扫 `@Component`，缺注册行启动零报错、事件静默无人消费；注册表越界则退化成跨聚合总线，聚合边界失效 |
+| 18 | 分层多模块工程的模块依赖方向按 `bp/multi-module-layout.md` 依赖矩阵：`{app}-application` 与 `{app}-controller` 不得依赖 `{app}-infrastructure`；`{app}-infrastructure` 不得依赖 `{app}-application`；`{app}-domain` 不依赖任何本方模块；仅 `{app}-bootstrap` 可同时依赖 controller 与 infrastructure，且其内不得出现业务类 / `@Configuration` | 依赖倒置退化为包级约定，模块拆分失去意义 |
 
 > **约束 6 判定方法**：看**工厂调用构造时传入的 ID 实参**是否为 null（**不看构造签名**——签名有 ID 也可能被传 null）。
 > - 工厂 `create` 传入**真实 ID**（构造内已 `setEntityId`，构造期 ID 非 null）→ **情形 ①**，可直接 `collectEvent(XxxEvent.buildEvent(this))`。
@@ -39,6 +40,8 @@
 > **约束 16 判定方法**：看类声明的实现接口 + 所在包（双条件），不看类名后缀 `Service`；再看构造器参数类型——写侧出现 `*Source` / `*Projector` / `*Reducer` / `*Client` 即违规，读侧出现 `IEventManager` / Updater / 写仓储 / `*WriteService` 即违规。
 >
 > **约束 17 判定方法**：三要素交叉对齐——有契约无注册、有注册无实现、注册的 `Class<T>` 与 `IHandle<T>` 的 `T` 不一致，三者均判违规；再核事件包是否在本聚合 `domain/{agg}/event/`、实现包是否在本聚合 `application/{agg}/service/`，跨聚合即违规。
+>
+> **约束 18 判定方法**：读各模块 `pom.xml` 的 `<dependencies>`（含 parent 继承），**不看包名**；单模块工程跳过本条。白名单例外不算违规：`controller → domain`（Projection 类型在领域层）、`bootstrap → controller + infrastructure`（结构性必需）。
 
 ## 出入参与投影层类型边界规则（memory ID 29822425）
 

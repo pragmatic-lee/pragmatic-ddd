@@ -85,6 +85,13 @@ export default defineConfig({
           items: [
             { text: '模式库总览', link: '/best-practices/' },
             {
+              text: '⓪ 工程结构（横切）',
+              collapsed: false,
+              items: [
+                { text: '分层多模块项目结构', link: '/best-practices/multi-module-layout' }
+              ]
+            },
+            {
               text: '① 写模型建模',
               collapsed: true,
               items: [

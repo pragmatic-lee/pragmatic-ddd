@@ -377,19 +377,21 @@ public class OrderController {
 
 ---
 
-## 5. 多模块项目（按限界上下文拆分）
+## 5. 多模块项目（按层拆分）
 
-大型项目可按限界上下文拆成多个模块，每个模块内部仍遵循上述四层分包：
+大型项目可把四层从「包级约定」升级为「Maven 模块级隔离」：每层一个模块，模块内部仍遵循上述对应层的分包：
 
 ```text
 order-service/
 ├── order-domain/           # 领域层（只依赖 pragmatic-ddd-core，零框架依赖）
 ├── order-application/      # 应用层
 ├── order-infrastructure/   # 基础设施层
-├── order-interface/        # 接口层
-└── order-bootstrap/        # 启动模块（Spring Boot）
+├── order-controller/       # 接口层（Controller + api/）
+└── order-bootstrap/        # 装配模块（Spring Boot，唯一可执行）
 ```
 
+> ⚠️ **模块切分的完整规格见 [分层多模块项目结构](../best-practices/multi-module-layout.md)**：模块依赖矩阵、同根包映射、构建配置与跨 jar 装配契约均以该文为唯一权威（本节只作导览）。
+>
 > ⚠️ **领域层零框架依赖**：`order-domain` 模块只依赖 `pragmatic-ddd-core`（仅 Lombok provided），不依赖 Spring / MyBatis / MQ，保证领域逻辑纯净可测。
 
 ---
