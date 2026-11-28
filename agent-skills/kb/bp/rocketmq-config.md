@@ -76,12 +76,15 @@ public class RocketMQConfig {
 ```java
 ConfigurableTopicResolver.builder()
         .globalDefaultTopic("data_sync_event")
-        .eventTopic(OrderPaidEvent.class, "order_paid_topic")     // 按事件类型
-        .subscriberTopic("inventory", "inventory_topic")          // 按订阅者
+        .eventTopics("order_lifecycle", OrderPaidEvent.class, OrderShippedEvent.class)  // 批量：一组事件一个 topic
+        .eventTopic(OrderShippedEvent.class, "order_shipping")                          // 精确：覆盖批量分组
+        .subscriberTopic("OrderPaidEvent", "inventory", "inventory_topic")              // 订阅者级
         .build();
 ```
 
-所有聚合共用一个 resolver；`eventTopic`/`subscriberTopic` 首参是**类名字面量**（如 `"OrderPaidEvent"`），非 `Class` 对象。
+四级优先级（高 → 低）：订阅者级 `subscriberTopic(className, subscriber, topic)` → 事件级 `eventTopic(className|Class, topic)` → 批量分组 `eventTopics(topic, Class...)` → 全局默认。键为事件**简单名**。同一事件进两个**不同 topic** 分组 → 构建抛 `IllegalStateException`（同 topic 幂等）；分组与精确共存时精确胜（不报错）；批量分组只能走 Builder（`fromSource` 仅支持 default / event / subscriber）。`initTopics()` 打印事件 → topic 概览并点名未配置 / 无 topic 的事件。
+
+所有聚合共用一个 resolver。
 
 ## 4. 聚合侧接入（只注册订阅）
 
@@ -123,6 +126,8 @@ public class OrderEventSubscriberRegistry {
 | 按聚合复制 RocketMQConfig | 应用级一次装配，全聚合共用 |
 | producer/consumer group 按聚合命名 | 应用级 `{app}_producer`/`{app}_consumer` |
 | 手写 `ITopicResolver` 实现 | `ConfigurableTopicResolver.builder()` 扩展 |
+| 同一 topic 逐事件写 `eventTopic` | `eventTopics(topic, Class...)` 一行批量登记 |
+| 把同一事件登记到两个不同 topic 的分组 | 保留一条分组，差异用 `eventTopic` 精确覆盖 |
 | 漏掉就绪后 `start()` | `ApplicationRunner` 调 `start()` |
 | 自 new `Fastjson2EventSerializer` | 复用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer` |
 | `consumer-group` 与 topic 同名 | 区分命名 |

@@ -163,8 +163,7 @@ public class Order extends AggregateRoot<Long> {
                 .findFirst();
         if (existItem.isPresent()) {
             OrderItem merged = existItem.get().merge(item);
-            this.orderItems.removeItems(i -> i.id().equals(existItem.get().id()));
-            this.orderItems.append(merged);
+            this.orderItems.replace(merged);
         } else {
             this.orderItems.append(item);
         }
@@ -181,11 +180,7 @@ public class Order extends AggregateRoot<Long> {
      * @param totalAmount 外部计算后的订单总金额
      */
     public void updateItem(Long itemId, int quantity, Money totalAmount) {
-        this.findItem(itemId).ifPresent(old -> {
-            OrderItem updated = old.withQuantity(quantity);
-            this.orderItems.removeItems(i -> i.id().equals(itemId));
-            this.orderItems.append(updated);
-        });
+        this.findItem(itemId).ifPresent(old -> this.orderItems.replace(old.withQuantity(quantity)));
         this.totalAmount = totalAmount;
         this.markModified();
         this.recordOperation(OrderOperationRegistry.UPDATE_ITEM);
@@ -198,7 +193,7 @@ public class Order extends AggregateRoot<Long> {
      * @param totalAmount 外部计算后的订单总金额
      */
     public void removeItem(Long itemId, Money totalAmount) {
-        this.orderItems.removeItems(i -> i.getProductId().equals(itemId));
+        this.orderItems.removeById(itemId);
         this.totalAmount = totalAmount;
         this.markModified();
         this.recordOperation(OrderOperationRegistry.REMOVE_ITEM);

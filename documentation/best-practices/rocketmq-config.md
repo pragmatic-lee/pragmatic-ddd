@@ -98,18 +98,41 @@ public class RocketMQConfig {
 `ConfigurableTopicResolver` 是**应用级路由表**：全局默认 topic 一处声明，后续按事件 / 订阅者分流只扩展 builder，不手写 `ITopicResolver` 实现。
 
 ```java
-// 按事件类型分流
+// 按事件分流：批量 + 精确覆盖
 ConfigurableTopicResolver.builder()
         .globalDefaultTopic("data_sync_event")
-        .eventTopic(OrderPaidEvent.class, "order_paid_topic")
+        // 批量：一行把同一 topic 的一组事件登记完
+        .eventTopics("order_lifecycle",
+                OrderPaidEvent.class,
+                OrderShippedEvent.class,
+                OrderCancelledEvent.class)
+        // 精确：单事件覆盖批量分组
+        .eventTopic(OrderShippedEvent.class, "order_shipping")
         .build();
 
-// 按订阅者分流
+// 按订阅者分流：同一事件对某订阅者走独立 topic
 ConfigurableTopicResolver.builder()
         .globalDefaultTopic("data_sync_event")
-        .subscriberTopic("inventory", "inventory_topic")
+        .subscriberTopic("OrderPaidEvent", "inventory", "inventory_topic")
         .build();
 ```
+
+路由优先级（高 → 低）：
+
+| 级别 | Builder 入口 | 说明 |
+| --- | --- | --- |
+| P1 订阅者级 | `subscriberTopic(className, subscriber, topic)` | 事件 × 订阅者专属通道 |
+| P2 事件级 | `eventTopic(className, topic)` / `eventTopic(Class, topic)` | 单事件精确配置，压过批量 |
+| P3 批量分组 | `eventTopics(topic, Class...)` | 一组事件共享 topic，一行登记 |
+| P4 全局默认 | `globalDefaultTopic(topic)` | 兜底 |
+
+**约束**：
+
+- 同一事件**不允许**登记到两个不同 topic 的分组，构建即抛 `IllegalStateException`（同 topic 重复登记幂等）。
+- 同一事件**允许**同时有分组与精确配置，精确配置胜出（P2 > P3），不算冲突。
+- 匹配键是事件**简单类名**，不同包同名事件会互抢配置；批量分组只能用 Builder 登记（属性配置仅支持 `default` / `event` / `subscriber`）。
+
+**启动期诊断**：`initTopics()` 会打一条「事件 → topic」概览（INFO），并对未显式配置而落到全局默认、以及无可用 topic 的事件点名告警（WARN）——漏配不再静默。
 
 > 所有聚合的事件共用这一个 resolver；新增聚合只需扩展其事件 / 订阅者的 topic 映射，不改基础设施配置。
 

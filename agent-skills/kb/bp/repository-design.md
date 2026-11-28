@@ -34,7 +34,7 @@
 
 - 继承 `AbstractRepository` 覆写 `doInsert`/`doUpdate`/`doRemove`；`findById` 是父类查询方法（抽象方法），按需直接实现。
 - **乐观锁 CAS**：`doUpdate` 以 `version = oldVersion` 做 WHERE，`affected==0` 抛 `OptimisticLockingFailureException`；`oldVersion` 由 `findById` 从 DB 版列回填，不自建 version 字段。
-- **子集合差量**：一对多用 `TrackedList<OrderItem, Long>`，消费 `getRemovedItems()` 发 DELETE、`getAppendedItems()` 发 INSERT；子项字段修改语义是 `remove(旧)+append(新)`，不原地 UPDATE。
+- **子集合差量**：一对多用 `TrackedList<OrderItem, Long>` 四桶（基线 / 新增 / **更新** / 删除）；仓储消费 `getRemovedItems()` 发 DELETE、`getUpdatedItems()` + `getAppendedItems()` 发 upsert（模式二）或批量 UPDATE/INSERT（模式一），顺序 **DELETE → UPDATE → INSERT**；改一行发 UPDATE（`replace` / `alignWith`），**不重写 `created_at` / `created_by`**，不再 `remove(旧)+append(新)`；子实体推荐模式二（id 预生成）。
 - **删除先子后主**，避免孤儿行。
 - **删除必须走 `remove(aggregateRoot)`**（不直连 SQL）：钩子未触发则 `PURGE` 不产生，ES / Redis 副本长期残留，只能靠对账 `ORPHAN` 兜底。
 - **纯持久化无业务逻辑**：不判断、不组装、不触发事件（事件由 `triggerDataSyncHook` 统一处理）。
@@ -61,7 +61,7 @@
 | 直接实现 IRepository.insert/update/remove | 继承 `AbstractRepository`，覆写 `doXxx` |
 | 传散装字段/直改子表 | 整存整取聚合根 |
 | 为子实体建仓储 | 一个聚合根一个仓储 |
-| 全删全插子集合 | `TrackedList` 三桶增量 |
+| 全删全插子集合 | `TrackedList` 四桶增量 |
 | 删除不清理子表 | 先子后主 |
 | 删除直连 SQL / 不传聚合根 | 走 `remove(aggregateRoot)`，由钩子发 `PURGE` |
 | 绕过版本列 UPDATE | `version=oldVersion` CAS |

@@ -60,7 +60,7 @@ removeList（删除桶）      ← 本次移除的子项 → 持久化发 DELETE
 
 构造器有两种形态：无参构造（`initCollection = 空`）用于新建聚合；带 `List<T>` 构造用于 DB 加载，且**直接赋引用、不遍历、不拷贝**（MyBatis 懒加载代理原样传入，不触发子查询）。
 
-**惰性物化**：首次经 `getInitCollection()` 访问基线时，若其仍为不可变的懒加载代理，则触发子查询并物化为内部可变 `ArrayList`（一次性拷贝、替换字段引用，`initMaterialized = true`）。物化后 `initCollection` 即为本地可变集合，所有就地修改（`update` / `removeItems` / `removeAll` / `clearAndAppend`）均正常执行，读路径保持 O(1)。**首次访问后才可对基线做就地修改**，因此对懒加载代理必须先经过物化读路径再变更。
+**惰性物化**：首次经 `getInitCollection()` 访问基线时，若其仍为不可变的懒加载代理，则触发子查询并物化为内部可变 `ArrayList`（一次性拷贝、替换字段引用，`initMaterialized = true`）。物化后 `initCollection` 即为本地可变集合，所有变更操作（`replace` / `update` / `removeById` / `removeAll` / `clearAndAppend`）均正常执行，读路径保持 O(1)。**首次访问后才可对基线做就地修改**，因此对懒加载代理必须先经过物化读路径再变更。
 
 #### 2.2.2 基本用法
 
@@ -96,20 +96,36 @@ public class Order extends AggregateRoot<Long> {
 
 #### 2.2.3 更新子项
 
-"更新"= 用新对象替换旧对象 = `remove(旧) + append(新)`，旧项移入删除桶（发 DELETE），新项进入新增桶（发 INSERT）：
+用 `replace(newItem)` 表达「改一行」：同一行标识替换基线条目 → 更新桶（发 UPDATE），且不改变元素在集合中的位置；命中新增桶则替换待插入行；命中删除桶则复活为更新（行还在，只是被改了）。**不要**再用 `remove(旧) + append(新)`，那会变成 DELETE + INSERT 并重置审计字段。
 
 ```java
-public void updateItem(OrderItem oldItem, OrderItem newItem) {
-    this.items.update(oldItem, newItem);
+public void updateItem(OrderItem newItem) {
+    this.items.replace(newItem);
 }
 ```
 
-#### 2.2.4 条件移除
+`replace` 的完整路由（与实现一致）：
+
+| `item.id()` 的情况 | 落桶 | 落库语义 |
+| --- | --- | --- |
+| 为空 | 新增 | INSERT（模式一，待回填） |
+| 在基线 / 更新桶 | 更新 | UPDATE 同一行 |
+| 在新增桶 | 新增（原位替换） | INSERT |
+| 在删除桶且在基线 | 更新（复活） | UPDATE |
+| **不在基线且不在任何桶** | **新增** | **INSERT** |
+
+由此得到两条推论：
+
+- **更新桶内的 id 必在基线**，所以 `replace` 过的对象一定能在 `getAllItems()` 里看到；
+- `replace` **不是换行手段**：要整表物理换行（重置自增 id / 审计字段 / 绕开唯一键）用 `clearAndAppend(...)`；同理，「不加载基线直接 `replace` 一个库里已有的行」会变成 INSERT，要改一行必须先按聚合加载基线。
+
+#### 2.2.4 按行标识移除
 
 ```java
-public void removeOutOfStockItems() {
-    List<OrderItem> removed = this.items.removeItems(item -> item.isOutOfStock());
-    // 符合条件的子项从基线/新增桶移入删除桶
+public void removeItem(Long itemId) {
+    this.items.removeById(itemId);
+    // 命中新增桶：直接移出（净零，不发 DELETE）
+    // 命中基线/更新桶：移入删除桶（发 DELETE）
 }
 ```
 
@@ -122,6 +138,16 @@ public void replaceAllItems(List<OrderItem> newItems) {
     // 新列表进入新增桶（发 INSERT）
 }
 ```
+
+这是**物理换行的唯一出口**：执行后同一 id 会合法地同时存在于删除桶与新增桶（先删后插）。此后对该 id 的写入仍落在待插入的新行上：
+
+| 换行后对该 id 调用 | 效果 | 落库语义 |
+| --- | --- | --- |
+| `append(newItem)` | 替换待插入行，删除桶保持 | DELETE 旧行 + INSERT 新行 |
+| `replace(newItem)` | 同上 | DELETE 旧行 + INSERT 新行 |
+| `removeById(id)` | 移出新增桶 | 只 DELETE 旧行、不 INSERT |
+
+即：新增桶判断优先于删除桶，"删后复活"（进更新桶）只在**没有待插入行**时才生效。
 
 #### 2.2.6 读取逻辑视图
 
@@ -198,7 +224,7 @@ public class Order {
     }
 
     public void removeItem(Long itemId) {
-        this.items.removeItems(i -> i.id().equals(itemId));
+        this.items.removeById(itemId);
     }
 
     public List<OrderItem> getItems() {
@@ -336,7 +362,7 @@ public void save(Product product) {
 ```
 
 :::: tip 读 API 不触发子查询
-`getAppendedItems()` / `getRemovedItems()` / `getInsertedEntries()` / `getUpdatedEntries()` / `getRemovedEntries()` 只读变更桶，**不访问基线**，因此仓储写入阶段不会触发懒加载子查询。`getAllItems()` / `getInitItems()` 访问基线时：首次触发惰性物化（子查询），物化后不再触发、读路径 O(1)。`update()` / `removeItems()` 也会触发物化建索引。
+`getAppendedItems()` / `getRemovedItems()` / `getInsertedEntries()` / `getUpdatedEntries()` / `getRemovedEntries()` 只读变更桶，**不访问基线**，因此仓储写入阶段不会触发懒加载子查询。`getAllItems()` / `getInitItems()` 访问基线时：首次触发惰性物化（子查询），物化后不再触发、读路径 O(1)。`update()` / `removeById()` / `replace()` 也会触发物化建索引。
 ::::
 
 ### 3.6 TrackedMap 的映射注意点
@@ -392,7 +418,7 @@ public void setAttributes(List<Attribute> list) {
 
 **惰性物化**：首次访问基线（`getInitCollection()`）时，若其仍为不可变懒加载代理，则触发子查询并物化为内部可变 `ArrayList`（`initMaterialized = true`，一次性拷贝、替换字段引用）。物化后才可对基线做就地修改（remove/clear），读路径 O(1)。
 
-**惰性索引**：首次调用 `update` 或 `removeItems` 时，先经惰性物化拿到可变基线，再按 `id()` 建 `initMap` 精确索引。
+**惰性索引**：首次调用 `update` / `replace` / `removeById` 时，先经惰性物化拿到可变基线，再按 `id()` 建 `initMap` 精确索引。
 
 | 操作 | 触发物化/子查询 | 说明 |
 | --- | --- | --- |
@@ -401,7 +427,7 @@ public void setAttributes(List<Attribute> list) {
 | `getAllItems()` / `getInitItems()` | 首次是、之后否 | 首次触发物化；物化后 O(1) |
 | `getAppendedItems()` / `getRemovedItems()` | 否 | 只读 append/remove 桶，不访问基线 |
 | `update(old, new)` | 首次是、之后否 | 先物化再触发 `initMap()` 建索引 |
-| `removeItems(predicate)` | 首次是、之后否 | 同上 |
+| `removeById(id)` | 首次是、之后否 | 同上 |
 | `getInserted/Updated/RemovedEntries()` | 否 | 只读 putMap + removeKeys（TrackedMap） |
 
 :::: tip 惰性索引
@@ -414,11 +440,11 @@ public void setAttributes(List<Attribute> list) {
 
 ### 4.3 行标识定位契约
 
-`TrackedList` 定位基线项时**优先按 `id()` 精确匹配**（走惰性 `initMap`，见类注释"行标识契约"），`update(old, new)` 与 `removeItems(predicate)` 均以 `initMap` 按行标识迭代/命中；仅在部分需要 `equals()` 的物理移除场景退用 `equals()` 兜底。子项应保证 `equals` / `hashCode` 按 `id()` 等同，否则删除可能误删或漏删。`TrackedMap` 以 key 为唯一索引，无需子项等同性。
+`TrackedList` 定位基线项时**优先按 `id()` 精确匹配**（走惰性 `initMap`，见类注释"行标识契约"），`update(old, new)`、`replace(item)` 与 `removeById(id)` 均以 `initMap` 按行标识迭代/命中；**命中不到基线的 id 在 `replace` / `append` 中按新增处理**（进新增桶，不落更新桶），因此更新桶内的 id 必在基线。仅在部分需要 `equals()` 的物理移除场景退用 `equals()` 兜底。子项应保证 `equals` / `hashCode` 按 `id()` 等同，否则删除可能误删或漏删。`TrackedMap` 以 key 为唯一索引，无需子项等同性。
 
 ### 4.4 读 API 不可变快照
 
-所有读 API 返回不可变快照（`List.copyOf` / `Map.copyOf` / `Set.copyOf`）。调用方拿到的是副本，对返回集合的修改不影响容器内部状态；如需变更集合内容，必须调用容器提供的变更方法（`append` / `removeItems` / `put` / `remove` 等）。
+所有读 API 返回不可变快照（`List.copyOf` / `Map.copyOf` / `Set.copyOf`）。调用方拿到的是副本，对返回集合的修改不影响容器内部状态；如需变更集合内容，必须调用容器提供的变更方法（`append` / `replace` / `removeById` / `put` / `remove` 等）。
 
 ### 4.5 MyBatis 字段非 final
 
@@ -448,7 +474,7 @@ public void update(T oldItem, T newItem) {
 | 错误用法 | 后果 | 正确做法 |
 | --- | --- | --- |
 | 对无 id 的新子项调用 `update` | 抛 `IllegalArgumentException` | 用 `append` |
-| 直接修改读 API 返回的快照集合 | 不影响容器，变更丢失 | 调用 `append` / `removeItems` / `put` |
+| 直接修改读 API 返回的快照集合 | 不影响容器，变更丢失 | 调用 `append` / `removeById` / `put` |
 | 子项 `equals/hashCode` 不按 id | 删除误删/漏删 | 按 `id()` 实现等同性 |
 | `ITrackable.id()` 与 `getEntityId()` 混用 | 行定位错位 | 区分持久化行标识与领域身份 |
 
@@ -457,7 +483,7 @@ public void update(T oldItem, T newItem) {
 | 概念 | 使用方式 | 最关键约束 |
 | --- | --- | --- |
 | `ITrackable` | 子项实现 `id()` 返回行标识 | 与 `IEntity.getEntityId()` 不同层次，不可混用 |
-| `TrackedList` | `append` / `removeItems` / `update` | 构造不遍历（懒加载友好）；首次访问基线惰性物化；`update` 未命中基线抛 `IllegalArgumentException` |
+| `TrackedList` | `append` / `replace` / `removeById` / `update` | 构造不遍历（懒加载友好）；首次访问基线惰性物化；`update` 未命中基线抛 `IllegalArgumentException` |
 | `TrackedMap` | `put` / `remove` | key 即行标识；同 key `put` = 物理 UPDATE |
 | 读 API | `getAppended/Removed/Init/AllItems`、`getInserted/Updated/RemovedEntries` | 均返回不可变快照 |
 | MyBatis 集成 | `<association>` 嵌套 `<collection property="initCollection">` | 内部字段非 final；关闭 aggressive 懒加载 |

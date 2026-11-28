@@ -5,6 +5,35 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本遵循 [语义化版本规范](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 破坏性变更：`TrackedList` 四桶（pragmatic-ddd-core）
+
+子实体带行标识时，「改一行」由「DELETE + INSERT 同一主键」改为「UPDATE」，审计字段不再被重写。
+
+- **新增 updated 桶**：`replace(item)` 发 UPDATE；`removeById(id)` 发 DELETE；`alignWith(incoming)` 按 id 全量对齐；`hasPendingChanges()` 判断是否有未落库变更。
+- **仓储必须消费 `getUpdatedItems()`**：不消费会**静默丢更新**，编译期无法发现。落库顺序固定 **DELETE → UPDATE → INSERT**；模式二（id 预生成）下 `updated + appended` 合并为一次 upsert。
+- **UPDATE / upsert 的更新子句不得包含 `created_at` / `created_by`**：既有行的创建审计保持不变。
+- **`update(old, new)` 废弃**：同 id 委托 `replace`；异 id 抛 `IllegalStateException`（换行改用 `removeById` + `append` 或 `clearAndAppend`）。
+- **顺序契约**：替换不再改变元素位置（三桶时 `update` 会把元素搬到末尾）。
+- **升级动作**：仓储补 `getUpdatedItems()` 消费；子实体推荐模式二（id 预生成），模式一退回批量 UPDATE + 批量 INSERT 并保证 id 回填。
+
+### 修复：`TrackedList.replace` 未知行标识按新增处理（pragmatic-ddd-core）
+
+`replace(item)` 的 `item.id()` 不在基线、也不在新增 / 删除桶时，此前被静默放入更新桶（`getAllItems()` 看不到、落库时发一条命中不到行的 UPDATE），与 javadoc 及四桶路由表不一致。
+
+- **路由修正**：未命中任何桶时改由新增路由裁决 —— 进新增桶发 INSERT，不再进更新桶（`replaceWithId` 回落 `appendWithId`）。
+- **不变量恢复**：更新桶内的 id 必在基线，`replace` 过的对象必然出现在 `getAllItems()`。
+- **行为变化**：不加载基线直接 `replace` 一个库中已有的行，由 UPDATE 变为 INSERT（可能撞唯一键）；改一行须按聚合加载基线，整表物理换行仍走 `clearAndAppend`。
+
+### 修复：物理换行后 `append` 同 id 的路由（pragmatic-ddd-core）
+
+`clearAndAppend(...)` 之后同一 id 会同时存在于删除桶与新增桶（物理换行的合法跨桶）。此时再 `append` 同 id，此前会命中「删除后复活」路由，导致 `getAllItems()` 出现两条同 id、旧行被摘出删除桶（不 DELETE）、待插入行停在旧值。
+
+- **路由修正**：`appendWithId` 的新增桶判断上移到删除桶之前（与 `replaceWithId` 同优先级），物理换行后 `append` 改的是**待插入的新行**，删除桶保持不变。
+- **语义确认**：`clearAndAppend` 之后对该 id 的 `append` / `replace` 均替换待插入行、`removeById` 移出待插入行并只删旧行。
+- **不受影响**：普通新增、删除后 `append` 复活（仍进更新桶）、连续 `append` 同 id、模式一 null id。
+
 ## [2.2.0] — 2026-11-10
 
 ### 升级指引（2.1.0 → 2.2.0，破坏性变更迁移）

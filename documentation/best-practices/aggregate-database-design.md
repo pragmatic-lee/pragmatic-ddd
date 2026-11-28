@@ -318,7 +318,7 @@ CREATE TABLE t_order_item (
 | 内嵌值对象 · 形态 B | 整列 JSON | JSON 通道（`GenericJsonTypeHandler`） | 默认；`Customer`、`Address` 等 `IValueObject` |
 | 内嵌值对象 · 形态 A | 多列展开 | resultMap 嵌套属性映射 | 需全列同写；`Money`、`GeoPoint` 等稳定值对象 |
 | JSON 内字段的查询列 | `search_*` 生成列 | 库自动推导 | 只许生成列，必建索引，不进领域模型 |
-| 有独立行的子实体集合 | 独立子表 | `TrackedList` 差量同步 | `OrderItem`，只发增量 INSERT/DELETE |
+| 有独立行的子实体集合 | 独立子表 | `TrackedList` 四桶差量同步 | `OrderItem`，只发增量 INSERT/UPDATE/DELETE |
 | 无身份值对象集合 | 单列 JSON 数组 | 集合通道（`ListTypeHandler`） | 如颜色列表，整列 JSON，不建子表 |
 
 **判定核心**：有独立身份、需独立行 → 子表；无身份、随父表替换 → JSON 列。不要为无身份值对象集合建子表，也不要把有独立身份的实体压进 JSON 列。
@@ -329,9 +329,9 @@ CREATE TABLE t_order_item (
 
 - **无物理外键**：靠应用层事务 + 仓储级联（先子后主）保证一致性，避免孤儿行。
 - **乐观锁**：聚合根表 `version` 列做 CAS，冲突抛 `OptimisticLockingFailureException`。
-- **子集合差量**：`TrackedList` 只发增量 INSERT/DELETE，不整表覆盖。
+- **子集合差量**：`TrackedList` 四桶（新增 / 更新 / 删除），只发增量 INSERT/UPDATE/DELETE，不整表覆盖；改一行发 UPDATE，**不重写 `created_at` / `created_by`**。
 - **标识模式与整存整取顺序**：两种标识模式对仓储整存整取的顺序要求不同。
-  - **模式一（ID 后生成）**：必须先插入主表，再通过 MyBatis 自增键回填（`useGeneratedKeys` + `keyProperty="entityId"`）将数据库生成的自增 `order_id` 写回聚合根 `entityId`；随后以该 `order_id` 回填子表逻辑外键，并批量插入子实体，同样用 `useGeneratedKeys` 把 `order_item_id` 写回 `TrackedList` 内子实体，使内存聚合与 DB 行一致；`TrackedList` 差量基于加载态计算。
+  - **模式一（ID 后生成）**：必须先插入主表，再通过 MyBatis 自增键回填（`useGeneratedKeys` + `keyProperty="entityId"`）将数据库生成的自增 `order_id` 写回聚合根 `entityId`；随后以该 `order_id` 回填子表逻辑外键，并批量插入子实体，同样用 `useGeneratedKeys` 把 `order_item_id` 写回 `TrackedList` 内子实体，使内存聚合与 DB 行一致；`TrackedList` 差量基于加载态计算；**子实体推荐模式二（id 预生成）**——模式一下新行无冲突键，upsert 不适用，只能退回批量 UPDATE + 批量 INSERT。
   - **模式二（代码生成）**：`order_id` / `order_item_id`（唯一索引）落库前已知，物理主键 `id` 自增但不参与领域；主表与子表逻辑外键可先行填充，插入顺序无约束，无需回填。
 
 ---

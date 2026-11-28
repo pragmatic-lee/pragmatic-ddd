@@ -181,9 +181,9 @@ WHERE order_id = #{entityId}
 
 **设计含义**：`oldVersion` 由 `findById` 从 DB 版本列回填；更新时用内存中的 `oldVersion` 比对 DB，命中才写 `newVersion`。仓储实现不要自建 version 字段，也不要绕过 CAS 直接 UPDATE。
 
-### 3.3 子集合差量同步：TrackedList 三桶
+### 3.3 子集合差量同步：TrackedList 四桶
 
-一对多子集合（如 `OrderItem`）用 `TrackedList<OrderItem, Long>` 承载。它把集合拆成**基线 / 新增（append）/ 删除（remove）**三桶，仓储只需消费 append 桶发 INSERT、消费 remove 桶发 DELETE，**不必全删全插**。
+一对多子集合（如 `OrderItem`）用 `TrackedList<OrderItem, Long>` 承载。它把集合拆成**基线 / 新增（append）/ 更新（updated）/ 删除（remove）**四桶：改一行发 UPDATE、加一行发 INSERT、删一行发 DELETE，**不必全删全插**。
 
 ```java
 private void syncTrackedList(Order aggregateRoot) {
@@ -193,18 +193,22 @@ private void syncTrackedList(Order aggregateRoot) {
         List<Long> removedIds = removedItems.stream().map(OrderItem::id).toList();
         sqlSessionTemplate.delete("OrderMapper.deleteOrderItemsByIds", removedIds);
     }
-    List<OrderItem> appendedItems = orderItems.getAppendedItems();
-    if (!appendedItems.isEmpty()) {
-        this.batchInsertOrderItems(aggregateRoot.getEntityId(), appendedItems);
+    List<OrderItem> upsertItems = new ArrayList<>(orderItems.getUpdatedItems());
+    upsertItems.addAll(orderItems.getAppendedItems());
+    if (!upsertItems.isEmpty()) {
+        this.batchUpsertOrderItems(aggregateRoot.getEntityId(), upsertItems);
     }
 }
 ```
 
 要点：
 
-- `getRemovedItems()` 待 DELETE，`getAppendedItems()` 待 INSERT，`getAllItems()` 是当前逻辑视图。
-- 仓储层**只读这三桶做增量持久化**，不负责自己 diff——diff 已由 `TrackedList` 在聚合根业务方法里完成。
-- 子项字段修改在 `TrackedList` 语义里是 `remove(旧) + append(新)`，仓储层无须发"原地 UPDATE 子表"的语句。
+- `getRemovedItems()` 待 DELETE；`getUpdatedItems()` 与 `getAppendedItems()` 待写（模式二合并为一次 upsert）；`getAllItems()` 是当前逻辑视图。
+- 仓储层**只读四桶做增量持久化**，不负责自己 diff——diff 已由 `TrackedList` 在聚合根业务方法里完成，**不要再算 removed ∩ appended 的交集**。
+- 落库顺序固定 **DELETE → UPDATE → INSERT**；`clearAndAppend` 的物理换行因此可以先删后插。
+- **UPDATE 子句不得包含 `created_at` / `created_by`**：既有行的创建审计保持不变。
+- 子实体推荐**模式二（id 预生成）**：模式一（DB 自增）下新行无冲突键，upsert 不适用，只能退回批量 UPDATE + 批量 INSERT，且必须保证 INSERT 后 id 回填。
+- 领域层：改一行用 `replace(item)`、全量对齐用 `alignWith(incoming)`、确实要换行用 `clearAndAppend(items)`；`update(old, new)` 已废弃。
 
 > 详见 [聚合设计原则](./aggregate-design.md) 中 `TrackedList` 的相关约定。
 
@@ -354,7 +358,7 @@ void cleanup() {
 | 版本 | currentVersion 返回 DB 当前乐观锁版本 |
 | 字段更新 | update 后字段变更、版本号递增 |
 | 乐观锁冲突 | 并发改写 DB 版本后 update 抛 `OptimisticLockingFailureException` |
-| 差量同步 | update 后新增项落库、被删基线项物理删除，子表与内存一致 |
+| 差量同步 | update 后新增项落库、被改项原位 UPDATE（`created_at` 不变）、被删基线项物理删除，子表与内存一致 |
 | 删除 | remove 删除主表同时级联清理子表，无孤儿行 |
 
 ---
@@ -368,7 +372,8 @@ void cleanup() {
 | 删除时直连 SQL / 不传聚合根 | 钩子不触发，`PURGE` 不产生，副本残留 | 走 `remove(aggregateRoot)`，由钩子按删除态发 `PURGE` |
 | 向仓储传散装字段 / 直接操作子表 | 破坏聚合一致性边界 | 整存整取聚合根，子集合随聚合一起落库 |
 | 为子实体单独建仓储 | 破坏聚合边界，子实体游离管理 | 一个聚合根一个仓储 |
-| 全删全插子集合 | 无效 IO、破坏外键引用 | 用 `TrackedList` 三桶做增量 INSERT/DELETE |
+| 全删全插子集合 | 无效 IO、破坏外键引用 | 用 `TrackedList` 四桶做增量 INSERT/UPDATE/DELETE |
+| 改一行用 remove + append | 审计字段被重写、写放大、元素顺序搬到末尾 | 用 `replace(item)` / `alignWith(incoming)` 发 UPDATE |
 | 删除时不清理子表 | 产生孤儿行 | 先删子表再删主表 |
 | 绕过版本列直接 UPDATE | 乐观锁失效，并发覆盖 | 以 `version = oldVersion` 做 CAS，冲突即抛异常 |
 | 查询列混入逻辑外键且不显式映射 | 字段隐射错乱、维护困难 | 显式 resultMap + `autoMapping="false"`，逻辑外键不入查询列 |

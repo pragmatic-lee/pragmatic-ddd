@@ -113,12 +113,21 @@ public class OrderEventTopicConfig {
     public ITopicResolver orderTopicResolver() {
         return ConfigurableTopicResolver.builder()
                 .globalDefaultTopic(DEFAULT_TOPIC)
+                // 同一 topic 的一组事件：一行登记，不必逐事件配
+                .eventTopics("order_lifecycle",
+                        OrderPaidEvent.class,
+                        OrderShippedEvent.class,
+                        OrderCancelledEvent.class)
+                // 单事件覆盖批量分组
+                .eventTopic(OrderShippedEvent.class, "order_shipping")
                 .build();
     }
 }
 ```
 
-> 按事件 / 订阅者分流与 RocketMQ 一致（见 [RocketMQ 配置设计原则 §3](./rocketmq-config.md)）。所有聚合的事件共用这一个 resolver；新增聚合只扩展其事件 / 订阅者的 topic 映射，不改基础设施配置。
+路由优先级（高 → 低）：订阅者级（`subscriberTopic`）→ 事件级（`eventTopic`）→ 批量分组（`eventTopics`）→ 全局默认（`globalDefaultTopic`）。完整约束与冲突规则见 [RocketMQ 配置设计原则 §3](./rocketmq-config.md)。
+
+> 按事件 / 订阅者分流的细节与 RocketMQ 一致；所有聚合的事件共用这一个 resolver。启动期 `initTopics()` 会打印事件 → topic 概览，并点名未配置而落默认的事件与无可用 topic 的事件。
 
 ## 4. 聚合侧接入：只注册订阅
 

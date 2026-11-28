@@ -61,12 +61,15 @@ public class KafkaConfig {
 public class OrderEventTopicConfig {
     @Bean
     public ITopicResolver orderTopicResolver() {
-        return ConfigurableTopicResolver.builder().globalDefaultTopic("data_sync_event").build();
+        return ConfigurableTopicResolver.builder()
+                .globalDefaultTopic("data_sync_event")
+                .eventTopics("order_lifecycle", OrderPaidEvent.class, OrderShippedEvent.class)  // 批量：一组事件一个 topic
+                .build();
     }
 }
 ```
 
-按事件/订阅者分流与 RocketMQ 一致（`eventTopic`/`subscriberTopic` 首参是类名字面量）。
+按事件 / 订阅者分流与 RocketMQ 一致（四级优先级：订阅者级 → 事件级精确 → 批量分组 → 全局默认；键为事件**简单名**；批量分组只能走 Builder）。
 
 ## 4. 聚合侧接入（只注册订阅）
 

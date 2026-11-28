@@ -388,6 +388,48 @@ LocalEventManagerConfig config = LocalEventManagerConfig.bind(configSource); // 
 ThreadPoolEventManager manager = new ThreadPoolEventManager(config, new SubscriberOrderManager());
 ```
 
+### 7. Topic 路由：ITopicResolver 与 ConfigurableTopicResolver
+
+**契约 / 接口**：MQ 投递（`pragmatic-ddd-rocketmq` / `pragmatic-ddd-kafka`）在发送前向 `ITopicResolver` 询问目标 topic。
+
+| 方法 | 说明 |
+|------|------|
+| `getAllTopics()` | 返回全量 topic（配置值全集，与解析结果无关），用于启动期批量创建 Producer / Consumer |
+| `resolveForType(Class<T>)` | 按事件类型解析 topic |
+| `resolveForEvent(T, String subscriber)` | 按事件实例 + 订阅者解析 topic，默认委托给 `resolveForType` |
+
+**框架默认实现**：`ConfigurableTopicResolver`（位于 `event.internal.defaults`），四级优先级，匹配键均为事件**简单类名**（`getSimpleName()`）：
+
+| 级别 | Builder 入口 | 属性配置键 | 说明 |
+|------|--------------|-----------|------|
+| P1 订阅者级 | `subscriberTopic(className, subscriber, topic)` | `event.topic.subscriber.{Class}#{sub}` | 事件 × 订阅者专属通道，最高优先 |
+| P2 事件级 | `eventTopic(className, topic)` / `eventTopic(Class, topic)` | `event.topic.event.{Class}` | 单事件精确配置，压过批量分组 |
+| P3 批量分组 | `eventTopics(topic, Class...)` | 无（仅 Builder） | 一组事件共享一个 topic，一行登记 |
+| P4 全局默认 | `globalDefaultTopic(topic)` | `event.topic.default` | 兜底；未配置时解析为 `null` |
+
+**关键设计点 / 限制条件**：
+
+- **批量分组与精确配置是分层覆盖**：同一事件可同时出现在分组与精确配置中，精确配置胜出（P2 > P3），不视为冲突。
+- **同一事件不允许登记到两个不同 topic 的分组**：`eventTopics` 冲突时构建即抛 `IllegalStateException`；同 topic 重复登记幂等。
+- **批量分组只能用 Builder 登记**：`fromSource` 仅支持 `default` / `event` / `subscriber` 三类属性键。
+- **启动期诊断**：`AbstractMQEventManager#initTopics()` 会打印「事件 → topic」概览（INFO），并对未显式配置而落到全局默认、以及解析为 `null`（发布必失败）的已注册事件点名告警（WARN）。
+- 与第 3 节事件路由一致，不同包的**同名事件会命中同一份 topic 配置**，事件简单类名必须唯一。
+
+**代码示例（批量登记）**：
+
+```java
+// 一行把同一业务链路的事件登记到同一 topic；单事件可再精确覆盖
+ConfigurableTopicResolver.builder()
+        .globalDefaultTopic("data_sync_event")
+        .eventTopics("order_lifecycle",
+                OrderPaidEvent.class,
+                OrderShippedEvent.class,
+                OrderCancelledEvent.class)
+        .eventTopic(OrderShippedEvent.class, "order_shipping")
+        .subscriberTopic("OrderPaidEvent", "reconcile", "order_paid_delay")
+        .build();
+```
+
 ## 关键机制与避坑指南
 
 **发布双条件判定**：每次 `publish` 对订阅者执行两道判定，任一为 `SKIP` 即跳过：
@@ -451,6 +493,7 @@ PragmaticException (基类)
 | `AggregateRoot.collectEvent` | 业务方法内 `recordOperation` 后调用 | 启用 operation 体系时必带操作，否则抛 `OperationException` |
 | `TriggeredEvents` | 经聚合根 `getDomainEvents()` 读取 | 非线程安全；延迟事件仅物化一次 |
 | `IEventManager.registerSubscriber` | 6 重载组合条件/依赖/策略 | 同事件别名不可重复；类名即路由 key |
+| `ConfigurableTopicResolver` | `builder()` 配默认 / 精确 / 批量 / 订阅者四级 | 简单名即 key；同一事件不可进两个不同 topic 的分组 |
 | `SubscriberOrderManager` | 注册时声明 `dependSubscriber` | 循环依赖注册即抛 `IllegalStateException` |
 | `ThreadPoolEventManager` | 配 `LocalEventManagerConfig` 构造 | 满队列 CallerRuns 背压；失败重试耗尽仅日志 |
 | `clearWorkUnitState()` | 应用层分发完成后调用 | 不调用会重复发布历史事件 |

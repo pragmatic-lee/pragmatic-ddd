@@ -1,6 +1,6 @@
 # 框架 API 契约（防幻觉符号）
 
-> 派生时间：2026-11-08 · 框架版本：2.1.0（Tier-2 签名于 2026-10-14 复核修正；2026-10-16 依 `pragmatic-ddd-core` 源码补全缺口并修正 D1–D5 漂移；2026-10-18 v1.7 全量语义重蒸馏；2026-10-28 新增 `IDataSyncEvent` / `DataSyncAction` / `BaseDataSyncEvent` 三条契约；**v2.0 新增「MyBatis TypeHandler 与方言」段（`PgJdbcJsonValue` / `TypeHandlerContext` / 语句常量等，依源码核验）**；**2026-11-01 v2.6 坐标重验：groupId 已迁至 `com.pragmatic-ddd`，版本取已发 Central 的正式版 `2.1.0`**；**2026-11-02 v2.7 补开发版红线：仓库 pom 当前为 `2.2.0-SNAPSHOT`，属未发布的开发版，不得写入消费方坐标**；**2026-11-08 v3.1 补 TypeHandler 声明/装配分离：新增 `TypeHandlerDeclaration` / `TypeHandlerAssembler` / `CollectionMapping` / `DddMybatisTypeHandlerAutoConfiguration`，`TypeHandlerContext` 全局唯一且应用侧不得直接 `new`；`IRepository.save` 改为删除意图优先**；**2026-11-09 v3.2 补自定义 TypeHandler 通道：新增 `CustomTypeHandlerMapping`，`TypeHandlerDeclaration` 增第五组件 `customHandlers`（`of` 三参重载保留），`TypeHandlerContext` 七组件并在触碰 MyBatis 内置默认映射时装配期 WARN**）
+> 派生时间：2026-11-08 · 框架版本：2.1.0（Tier-2 签名于 2026-10-14 复核修正；2026-10-16 依 `pragmatic-ddd-core` 源码补全缺口并修正 D1–D5 漂移；2026-10-18 v1.7 全量语义重蒸馏；2026-10-28 新增 `IDataSyncEvent` / `DataSyncAction` / `BaseDataSyncEvent` 三条契约；**v2.0 新增「MyBatis TypeHandler 与方言」段（`PgJdbcJsonValue` / `TypeHandlerContext` / 语句常量等，依源码核验）**；**2026-11-01 v2.6 坐标重验：groupId 已迁至 `com.pragmatic-ddd`，版本取已发 Central 的正式版 `2.1.0`**；**2026-11-02 v2.7 补开发版红线：仓库 pom 当前为 `2.2.0-SNAPSHOT`，属未发布的开发版，不得写入消费方坐标**；**2026-11-08 v3.1 补 TypeHandler 声明/装配分离：新增 `TypeHandlerDeclaration` / `TypeHandlerAssembler` / `CollectionMapping` / `DddMybatisTypeHandlerAutoConfiguration`，`TypeHandlerContext` 全局唯一且应用侧不得直接 `new`；`IRepository.save` 改为删除意图优先**；**2026-11-09 v3.2 补自定义 TypeHandler 通道：新增 `CustomTypeHandlerMapping`，`TypeHandlerDeclaration` 增第五组件 `customHandlers`（`of` 三参重载保留），`TypeHandlerContext` 七组件并在触碰 MyBatis 内置默认映射时装配期 WARN**；**2026-11-28 v3.3 `TrackedList` 依 `pragmatic-ddd-core` 源码重蒸馏为四桶（基线/新增/更新/删除）：补 `replace` / `removeById` / `alignWith` / `getUpdatedItems` / `hasPendingChanges`，`update(old, new)` 标 `@Deprecated(since = "2.2.0")`，移除源码已删的 `removeItems(Predicate)`，`replace` 未知 id 按新增处理，物理换行后 `append` / `replace` 同 id 改待插入行**）
 > **用途**：Skill 生成代码前，对任一不确定签名一律以本文件为准核实，禁止臆造接口签名。
 > **自足性声明**：本文件（全限定 import + 精确方法签名）与 `bp/*.md`（骨架/范式）共同构成完整知识，**第三方仅凭 `kb/` 即可生成可编译代码，无需访问任何示例工程**。
 > 所有类位于包前缀 `io.pragmatic.ddd.*`，下表「全限定 import」列为**权威子包**，生成时照搬，不要臆测子包（如 `IEnumValue` 在 `base` 而非 `base.enums`、`rules` 在 `io.pragmatic.ddd.rules` 而非 `base.rule`）。
@@ -99,9 +99,26 @@
 | --- | --- | --- | --- |
 | `IRepository<ID, T>` | `io.pragmatic.ddd.repository.IRepository` | `insert` / `update` / `save`（**删除意图优先**：`isEntityDelete()` → `remove`，否则 `isNew()` → `insert`，其余 `update`；实现方不得覆写本方法判断删除）/ `findById`（未命中返回 null）/ `remove`（**无默认实现，必须提供**）/ `existsById` / `currentVersion` | T extends AggregateRoot |
 | `AbstractRepository<ID, T>` | `io.pragmatic.ddd.repository.AbstractRepository` | `insert`/`update`/`remove`（先 `triggerDataSyncHook` 再 `doXxx`，**非 final**）；子类覆写 `doInsert`/`doUpdate`/`doRemove`，`findById` 由子类**直接实现**（基类**无 `doFindById` 钩子**） | 勿直接实现 IRepository 的抽象方法；覆写 insert/update/remove 本身框架不鼓励 |
-| `TrackedList<T extends ITrackable<ID>, ID>` | `io.pragmatic.ddd.track.TrackedList` | 构造：`TrackedList()` / `TrackedList(List<T> init)`（直接赋引用不触发懒加载子查询）；**写**：`append(T)`、`append(List<T>)`、`update(T oldItem, T newItem)`（=remove+append，`oldItem.id()` 未命中基线抛 `IllegalArgumentException`）、`List<T> removeItems(Predicate<? super T>)`、`removeAll()`、`clearAndAppend(List<T>)`；**读**：`getAppendedItems()`（待 INSERT）、`getRemovedItems()`（待 DELETE）、`getAllItems()`（init+append 逻辑视图）、`getInitItems()`（基线） | 子集合**结构差量**三桶（基线/新增/删除），只做增删差量、不引入原地 UPDATE 第四态；元素泛型上界 **`T extends ITrackable<ID>`**（编译期约束，提供 `id()`），第二泛型 `ID` 为行标识类型；仅用于有独立 DB 行的对象，不用于基本类型/内嵌值对象 |
+| `TrackedList<T extends ITrackable<ID>, ID>` | `io.pragmatic.ddd.track.TrackedList` | 构造：`TrackedList()`（空基线）/ `TrackedList(List<T> init)`（直接赋引用不触发懒加载子查询）；**写**：`append(T)`、`append(List<T>)`、`replace(T)`（同 id 原位替换，不动位置）、`update(T oldItem, T newItem)`（**`@Deprecated(since = "2.2.0")`**，同 id 改用 `replace`）、`removeById(ID)`、`removeAll()`、`clearAndAppend(List<T>)`、`alignWith(List<T>)`（入参须是完整集合，漏传即删，null 抛 `IllegalArgumentException`）；**读**：`getAppendedItems()`（待 INSERT）、`getUpdatedItems()`（待 UPDATE）、`getRemovedItems()`（待 DELETE）、`getAllItems()`（基线原位替换 + 新增的逻辑视图）、`getInitItems()`（基线原貌）、`hasPendingChanges()` | 子集合**结构差量四桶**（基线/新增/**更新**/删除），同 id 换字段即“改一行”走 UPDATE 桶，不再 `remove(旧) + append(新)`；元素泛型上界 **`T extends ITrackable<ID>`**（编译期约束，提供 `id()`），第二泛型 `ID` 为行标识类型；仅用于有独立 DB 行的对象，不用于基本类型/内嵌值对象 |
 | `ITrackable<ID>` | `io.pragmatic.ddd.track.ITrackable` | `ID id()` | `TrackedList` 元素的行标识契约（实体返回其 ID，独立表值对象返回行键） |
 | `TrackedMap<K, V>` | `io.pragmatic.ddd.track.TrackedMap` | 写：`put`/`putAll`/`remove`/`removeEntry`/`clear`；读：`getInitEntries()`/`getPutEntries()`/`getRemoveKeys()`/`getInsertedEntries()`/`getUpdatedEntries()`/`getRemovedEntries()`/`getAllEntries()`/`getRetainedEntries()` | 键值差量容器，与 `TrackedList` 对称（子集合为 Map 形态时做增量持久化） |
+
+## `TrackedList` 四桶语义（2026-11-28 依源码重蒸馏）
+
+| 桶 | 进入路径 | 落库语义 |
+| --- | --- | --- |
+| 基线 `initCollection` | 构造入参 / MyBatis 反射写字段（按引用持有、不遍历） | 不落库 |
+| 新增 `append` | `append(...)`、`clearAndAppend(...)` | INSERT |
+| 更新 `updated` | `replace(item)`（id 已入桶）、`alignWith` 中与基线同 id 的项、`append` 但 id 已在基线、删除后复活的基线项 | UPDATE 同一行 |
+| 删除 `removed` | `removeById(id)`、`removeAll()`、`clearAndAppend` 把基线全移入 | DELETE |
+
+- **抵消规则**：新增后删除 → 直接移出新增桶（净零，不发 DELETE）；删除后新增 → 恢复为更新；更新后删除 → 移出更新桶进删除桶；更新后再次更新 → 覆盖更新桶中的对象。
+- **物理换行**（重置自增 id / 审计字段 / 绕开唯一键）唯一出口是 `clearAndAppend`：基线全 DELETE、入参全 INSERT，**允许同一 id 同时出现在删除桶与新增桶**（先删后插）；其余路径一律按 UPDATE 处理，不复制新行。
+- **物理换行后对同一 id 的写入落在待插入的新行**：`append` / `replace` 均替换新增桶中的对象且删除桶保持（旧行照常 DELETE），`removeById` 移出新增桶（只删旧行）；即新增桶判断优先于删除桶，「删后复活进更新桶」只在没有待插入行时生效。
+- **顺序契约**：`replace` 不改变元素位置；新增追加到尾部；`getAllItems()` = 基线顺序（原位替换、跳过已删除）+ 新增顺序。
+- **惰性物化**：构造不遍历基线；首次需要基线（`getInitItems()` / `getAllItems()` / 内部 `initMap`）才把 MyBatis 懒加载代理物化为可变 `ArrayList`；三个变更桶读 API 与 `hasPendingChanges()` 不触达基线、不触发子查询。
+- **仓储消费顺序**：DELETE（`getRemovedItems()`）→ UPDATE（`getUpdatedItems()`）→ INSERT（`getAppendedItems()`）；改一行**不得**重写 `created_at` / `created_by`（详见 `bp/repository-design.md`）。
+- **`replace(item)` 的未知 id 走新增**（实现与 javadoc 已对齐）：id 不在基线且不在任何桶时进新增桶发 INSERT，**不会**落入更新桶；由此「updated 桶内的 id 必在基线」、「`replace` 过的对象必在 `getAllItems()`」。业务含义：不加载基线直接 `replace` 一个库里已有的行 → 会变成 INSERT（可能撞唯一键），改一行必须先按聚合加载基线；整表物理换行仍只走 `clearAndAppend`。
 
 ## 投影（读模型，详见 `bp/projection-api.md`）
 
@@ -148,7 +165,8 @@
 | `AbstractEventSubscriber<T>` | `io.pragmatic.ddd.event.internal.subscriber.AbstractEventSubscriber` | 领域事件订阅者基类（即假设名 `AbstractDomainEventSubscriber`）；当前空壳，写 `handleEvent(T)`（来自 `IEventListener`） | implements `IEventListener<T>` |
 | `IEventListener<T>` | `io.pragmatic.ddd.event.spi.IEventListener` | `void handleEvent(T)` + `Class<? extends IDomainEvent> subscribedToEventType()`（继承自 `ISubscriber`） | 事件订阅者契约 |
 | `ITopicResolver` | `io.pragmatic.ddd.event.spi.ITopicResolver` | `Set<String> getAllTopics()`、`<T extends IDomainEvent> String resolveForType(Class<T>)`、`default <T extends IDomainEvent> String resolveForEvent(T, String)` | 主题路由端口；默认实现见 `ConfigurableTopicResolver`（下行） |
-| `ConfigurableTopicResolver` | `io.pragmatic.ddd.event.internal.defaults.ConfigurableTopicResolver` | `static Builder builder()`（`.globalDefaultTopic(String)` / `.eventTopic(String className, String topic)` / `.subscriberTopic(String className, String subscriber, String topic)` → `.build()`）、`static fromSource(IConfigurationSource)` | `ITopicResolver` 的框架默认实现，**注意包在 `event.internal.defaults` 而非 `event.spi` / `event`**；`eventTopic`/`subscriberTopic` 首参是**类名字面量**（如 `"OrderPaidEvent"`），不是 `Class` 对象；三级路由优先级：订阅者级 → 事件级 → 全局默认 |
+| `ConfigurableTopicResolver` | `io.pragmatic.ddd.event.internal.defaults.ConfigurableTopicResolver` | `static Builder builder()`：`.globalDefaultTopic(String)` / `.eventTopic(String className, String topic)` / `.eventTopic(Class<? extends IDomainEvent>, String topic)` / `.eventTopics(String topic, Class<? extends IDomainEvent>... eventTypes)` / `.subscriberTopic(String className, String subscriber, String topic)` → `.build()`；`static fromSource(IConfigurationSource)`；`boolean isExplicitlyConfigured(Class<? extends IDomainEvent>)` | `ITopicResolver` 的框架默认实现，**注意包在 `event.internal.defaults`**；匹配键为事件**简单名**（`getSimpleName()`），非全限定名；**四级路由优先级**：订阅者级 → 事件级（精确）→ 批量分组 → 全局默认；`eventTopics` 批量登记同 topic 的一组事件（topic blank / 数组空或 null / 元素 null → `IllegalArgumentException`；同一事件进两个**不同 topic** 分组 → `IllegalStateException`，同 topic 幂等）；精确配置与分组共存时精确胜（不报错）；`fromSource` 仅支持 `default` / `event` / `subscriber` 三类键，批量分组只能走 Builder |
+| `AbstractMQEventManager` | `io.pragmatic.ddd.event.internal.manager.AbstractMQEventManager` | 子类实现 `initializeTopics(Set<String>)` / `sendMessage(SubscribeData, T, String)`；`protected void initTopics()`；`protected void diagnoseRouting()` | MQ 管理器骨架：`initTopics()` 按 `ITopicResolver.getAllTopics()` 批量建通道，并打印「事件 → topic」概览（INFO）、对未显式配置而落全局默认与解析为 `null` 的已注册事件 WARN；诊断仅对 `ConfigurableTopicResolver` 生效且整个生命周期只执行一次，自定义 resolver 完全静默 |
 
 ## Outbox / 配置 / 依赖声明（A7 已核实 Tier-1）
 

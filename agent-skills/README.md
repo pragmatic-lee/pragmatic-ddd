@@ -132,7 +132,7 @@ agent-skills/
 
 ---
 
-> **版本**：v2.7（KB v3.4：读投影模板重排为「查询清单 → 读服务 → 投影与条件 → 读源与存储 → 数据同步 → 一致性与兜底」，新增四个可读性装置与 K1–K3 自检，`bp.design-doc-read-template` 重蒸馏；其余同 v2.6（新增 `bp/multi-module-layout`（分层多模块分包：按层拆分 + 模块依赖矩阵 + 同根包 → 模块映射 + 跨 jar 装配契约）；`hard-constraints` 约束 9 升级为源码级 + 模块 pom 级双检并新增约束 18；36 张 bp 卡，共 38 张；派生自 documentation/best-practices/ 与 pragmatic-ddd 源码 + pom）
+> **版本**：v2.8（KB v3.5：TrackedList 四桶（改一行发 UPDATE、审计字段不重写、仓储必须消费 updated 桶）+ 读投影模板重排为「查询清单 → 读服务 → 投影与条件 → 读源与存储 → 数据同步 → 一致性与兜底」与四个可读性装置；其余同 v2.6（新增 `bp.multi-module-layout`（分层多模块分包：按层拆分 + 模块依赖矩阵 + 同根包 → 模块映射 + 跨 jar 装配契约）；`hard-constraints` 约束 9 升级为源码级 + 模块 pom 级双检并新增约束 18；36 张 bp 卡，共 38 张；派生自 documentation/best-practices/ 与 pragmatic-ddd 源码 + pom）
 > **状态**：草稿，待按路线图 §8 验收走查；KB 已解耦示例工程依赖，第三方可独立使用
 > **适用框架版本**：2.1.0（以 `kb/_manifest.json` 的 `framework_version` 为单一权威）
 > **上游**：[AI 能力实施路线图](../docs/design/ai/ai-implementation-roadmap.md) · [聚合生成器落地设计](./design/ai/aggregate-generator-landing-design.md)

@@ -1,6 +1,7 @@
 package io.pragmatic.ddd.event.internal.manager;
 
 import io.pragmatic.ddd.event.IDomainEvent;
+import io.pragmatic.ddd.event.internal.defaults.ConfigurableTopicResolver;
 import io.pragmatic.ddd.event.internal.model.DeliveryPolicy;
 import io.pragmatic.ddd.event.internal.model.SubscribeData;
 import io.pragmatic.ddd.event.internal.model.SubscriberInfo;
@@ -13,11 +14,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 /**
@@ -32,6 +36,7 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
     private final IEventSerializer serializer;
     private final ITopicResolver topicResolver;
     private final Set<String> initializedTopics = new HashSet<>();
+    private final AtomicBoolean routingDiagnosed = new AtomicBoolean(false);
 
     protected AbstractMQEventManager(
                                      ISubscriberOrderManager orderManager,
@@ -111,6 +116,7 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
      * 该方法为框架内部初始化步骤，由子类 start() 自包含调用，不应由使用方手动调用。
      */
     protected void initTopics() {
+        this.diagnoseRouting();
         Set<String> allTopics = topicResolver.getAllTopics();
         Set<String> newTopics = new HashSet<>(allTopics);
         newTopics.removeAll(this.initializedTopics);
@@ -119,6 +125,47 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
         }
         initializeTopics(newTopics);
         this.initializedTopics.addAll(newTopics);
+    }
+
+    /**
+     * 启动期路由诊断：打印事件到 topic 的路由概览，并对未显式配置、无可用 topic 的事件告警。
+     * 仅对 {@code ConfigurableTopicResolver} 生效，自定义解析器直接跳过；整个生命周期只执行一次。
+     */
+    protected void diagnoseRouting() {
+        if (!this.routingDiagnosed.compareAndSet(false, true)) {
+            return;
+        }
+        if (!(this.topicResolver instanceof ConfigurableTopicResolver configurable)) {
+            return;
+        }
+        Map<String, List<String>> topicToEvents = new TreeMap<>();
+        List<String> unconfiguredEvents = new ArrayList<>();
+        List<String> noTopicEvents = new ArrayList<>();
+        for (Map.Entry<String, Map<String, SubscriberInfo>> entry : this.subscribers.entrySet()) {
+            Class<? extends IDomainEvent> eventType = entry.getValue().values().iterator().next()
+                    .subscriber().subscribedToEventType();
+            String topic = configurable.resolveForType(eventType);
+            if (topic == null) {
+                noTopicEvents.add(entry.getKey());
+                continue;
+            }
+            topicToEvents.computeIfAbsent(topic, key -> new ArrayList<>()).add(entry.getKey());
+            if (!configurable.isExplicitlyConfigured(eventType)) {
+                unconfiguredEvents.add(entry.getKey());
+            }
+        }
+        if (!topicToEvents.isEmpty()) {
+            topicToEvents.replaceAll((topic, events) -> events.stream().sorted().toList());
+            log.info("事件 topic 路由概览: {}", topicToEvents);
+        }
+        if (!unconfiguredEvents.isEmpty()) {
+            List<String> sorted = unconfiguredEvents.stream().sorted().toList();
+            log.warn("以下已注册事件未显式配置 topic，将落到全局默认: {}", sorted);
+        }
+        if (!noTopicEvents.isEmpty()) {
+            List<String> sorted = noTopicEvents.stream().sorted().toList();
+            log.warn("以下已注册事件无可用 topic（未配置且无全局默认），发布将失败: {}", sorted);
+        }
     }
 
 

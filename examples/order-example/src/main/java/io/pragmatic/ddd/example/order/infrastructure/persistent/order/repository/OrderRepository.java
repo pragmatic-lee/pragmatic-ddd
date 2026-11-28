@@ -8,6 +8,7 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -72,7 +73,10 @@ public class OrderRepository extends AbstractOrderRepository {
         return super.currentVersion(aLong);
     }
 
-    /** 差量同步订单项：删除 removed 桶，插入 appended 桶。 */
+    /**
+     * 差量同步订单项：删除 removed 桶；更新与新增统一走 upsert，
+     * 既有行只改业务列与 updated_*，{@code created_at} / {@code created_by} 保持不变。
+     */
     private void syncTrackedList(Order aggregateRoot) {
         TrackedList<OrderItem, Long> orderItems = aggregateRoot.getOrderItems();
         List<OrderItem> removedItems = orderItems.getRemovedItems();
@@ -80,10 +84,16 @@ public class OrderRepository extends AbstractOrderRepository {
             List<Long> removedIds = removedItems.stream().map(OrderItem::id).toList();
             sqlSessionTemplate.delete("OrderMapper.deleteOrderItemsByIds", removedIds);
         }
-        List<OrderItem> appendedItems = orderItems.getAppendedItems();
-        if (!appendedItems.isEmpty()) {
-            this.batchInsertOrderItems(aggregateRoot.getEntityId(), appendedItems);
+        List<OrderItem> upsertItems = new ArrayList<>(orderItems.getUpdatedItems());
+        upsertItems.addAll(orderItems.getAppendedItems());
+        if (!upsertItems.isEmpty()) {
+            this.batchUpsertOrderItems(aggregateRoot.getEntityId(), upsertItems);
         }
+    }
+
+    private void batchUpsertOrderItems(Long orderId, List<OrderItem> items) {
+        Map<String, Object> param = Map.of("orderId", orderId, "items", items);
+        sqlSessionTemplate.insert("OrderMapper.batchUpsertOrderItems", param);
     }
 
     private void batchInsertOrderItems(Long orderId, List<OrderItem> items) {

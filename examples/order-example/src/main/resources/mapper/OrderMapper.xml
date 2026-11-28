@@ -216,7 +216,7 @@
         WHERE order_id = #{id}
     </select>
 
-    <!-- 批量插入订单项：doInsert 全量 / doUpdate 消费 TrackedList.appendList。
+    <!-- 批量插入订单项：doInsert 全量落库（新建聚合时全部子项都是新行）。
          入参为 Map：{ orderId: Long, items: List<OrderItem> } -->
     <insert id="batchInsertOrderItems">
         INSERT INTO t_order_item (
@@ -249,6 +249,50 @@
                 #{item.updatedBy}
             )
         </foreach>
+    </insert>
+
+    <!-- 批量 upsert 订单项：doUpdate 同时消费 TrackedList 的 updated（改行）与 appended（新行）。
+         created_at / created_by 不在 UPDATE 子句中：既有行的创建审计保持不变。 -->
+    <insert id="batchUpsertOrderItems">
+        INSERT INTO t_order_item (
+            id,
+            order_id,
+            product_id,
+            product_name,
+            spec,
+            price,
+            quantity,
+            subtotal,
+            created_at,
+            created_by,
+            updated_at,
+            updated_by
+        ) VALUES
+        <foreach collection="items" item="item" separator=",">
+            (
+                #{item.entityId},
+                #{orderId},
+                #{item.productId},
+                #{item.productName},
+                #{item.spec},
+                #{item.price},
+                #{item.quantity},
+                #{item.subtotal},
+                #{item.createdAt},
+                #{item.createdBy},
+                #{item.updatedAt},
+                #{item.updatedBy}
+            )
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            product_id   = VALUES(product_id),
+            product_name = VALUES(product_name),
+            spec         = VALUES(spec),
+            price        = VALUES(price),
+            quantity     = VALUES(quantity),
+            subtotal     = VALUES(subtotal),
+            updated_at   = VALUES(updated_at),
+            updated_by   = VALUES(updated_by)
     </insert>
 
     <!-- 批量删除订单项：doUpdate 消费 TrackedList.removeList（按 id 物理删除） -->
