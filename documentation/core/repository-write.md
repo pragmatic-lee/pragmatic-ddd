@@ -40,7 +40,7 @@ base
 | --- | --- | --- |
 | `insert` | `void insert(T aggregateRoot)` | 新增聚合；空 ID 由框架/实现分配 |
 | `update` | `void update(T aggregateRoot)` | 更新聚合；ID 必填 |
-| `save` | `default void save(T aggregateRoot)` | 按 `isNew()` 路由到 `insert`（新建）或 `update`（重建） |
+| `save` | `default void save(T aggregateRoot)` | **删除意图优先**：`isEntityDelete()` → `remove`；否则 `isNew()` → `insert`（新建）；其余 `update`（重建） |
 | `findById` | `T findById(ID id)` | 按 ID 查询；未命中返回 `null` |
 | `remove` | `void remove(T aggregateRoot)` | 删除聚合；接口**无默认空实现**，实现方必须提供真实删除逻辑 |
 | `existsById` | `boolean existsById(ID id)` | 聚合是否存在 |
@@ -60,11 +60,16 @@ public interface IRepository<ID, T extends AggregateRoot<ID>> {
     void update(T aggregateRoot);
 
     default void save(T aggregateRoot) {
+        // 删除意图优先：新建后立即删除的聚合也走 remove，不得被 isNew() 抢先
+        if (aggregateRoot.isEntityDelete()) {
+            remove(aggregateRoot);
+            return;
+        }
         if (aggregateRoot.isNew()) {
             insert(aggregateRoot);
-        } else {
-            update(aggregateRoot);
+            return;
         }
+        update(aggregateRoot);
     }
 
     /** 按主键查询聚合根；未命中返回 null。 */
@@ -94,7 +99,7 @@ public interface IRepository<ID, T extends AggregateRoot<ID>> {
 | 成员 | 说明 |
 | --- | --- |
 | `insert` / `update` / `remove` | 落库前统一触发 `triggerDataSyncHook` 后委托 `doXxx`；子类只实现 `doXxx`，覆写落库方法必须自行触发钩子 |
-| `save` | `default`，按 `isNew()` 路由到 `insert` 或 `update` |
+| `save` | `default`，**删除意图优先**（`isEntityDelete()` → `remove`，否则 `isNew()` → `insert`，其余 `update`） |
 | `doInsert` / `doUpdate` / `doRemove` | `protected abstract`，由具体存储实现（如 MyBatis 仓储） |
 | `triggerDataSyncHook` 调用 | 定义在 `AggregateRoot` 基类；`AbstractRepository` 自身不持有事件发布器，事件分发由聚合根钩子内部完成 |
 
@@ -248,7 +253,7 @@ RuntimeException
 | 仓储实现 | 抽象持久化方法 | `do{Insert\|Update\|Remove}`（`protected abstract`） | `doInsert` / `doUpdate` / `doRemove` |
 | 版本字段 | 乐观锁版本 | `oldVersion` / `newVersion`（基类提供，子类不重定义） | — |
 
-> ⚠️ **重要约束**：`AbstractRepository` 的 `insert / update / remove` 固定「触发 `triggerDataSyncHook` → 委托 `doXxx`」，子类只实现 `doInsert / doUpdate / doRemove`、不得覆写落库方法；`save` 按 `isNew()` 路由；`currentVersion` 无版本返回 `-1`，语义为「写模型无此聚合」，不是异常。
+> ⚠️ **重要约束**：`AbstractRepository` 的 `insert / update / remove` 固定「触发 `triggerDataSyncHook` → 委托 `doXxx`」，子类只实现 `doInsert / doUpdate / doRemove`、不得覆写落库方法；`save` **删除意图优先**（`isEntityDelete()` → `remove`，否则 `isNew()` → `insert`，其余 `update`）；`currentVersion` 无版本返回 `-1`，语义为「写模型无此聚合」，不是异常。
 
 **下一步阅读**
 

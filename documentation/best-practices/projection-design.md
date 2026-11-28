@@ -335,7 +335,7 @@ public interface IOrderRedisSource extends IProjectionByIdSearcher<OrderCachePro
 >
 > **能力不对称是合法的**：`IOrderRedisSource` 只 `extends` ById 一族，因此对它调用 `search(...)` / `searchPage(...)` **编译期即失败**。这正是「缓存副本只支撑主键直取」的机器保证，不需要运行期判断、也不需要文档约定。
 >
-> ⚠️ **接口里没有 `criteriaType()` / `projectionType()` 这类元数据方法**：条件类型与投影类型由 `implements` 时的泛型实参钉死。写检索实现时不需要、也无法在运行时自报类型。
+> ⚠️ **这四个检索器 SPI 上没有 `criteriaType()` / `projectionType()` 这类元数据方法**：条件类型与投影类型由 `implements` 时的泛型实参钉死。写检索实现时不需要、也无法在运行时自报类型。（投影侧的 `IAggregateProjector` / `IReducer` / `AbstractProjectionSource` 另有 `projectionType()`，用途不同：供容器按目标子投影取对应的投影器 / 裁剪器。）
 
 ### 4.2 投影：`OrderEsProjection`
 

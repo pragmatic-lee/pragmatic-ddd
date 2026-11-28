@@ -68,7 +68,7 @@ public TransactionOperations transactionOperations(PlatformTransactionManager tr
 }
 ```
 
-`SpringTransactionOperations` 是你自己实现的一个薄适配，把 `TransactionTemplate` 包成框架的 `TransactionOperations` 接口。框架 core 不含 Spring 绑定，这类适配放在示例 / 基础设施层。
+`SpringTransactionOperations` 是框架提供的薄适配（`io.pragmatic.ddd.springboot.bridge`，位于 `pragmatic-ddd-spring-boot`），把 `TransactionTemplate` 包成框架的 `TransactionOperations` 接口；core 不含 Spring 绑定，因此该实现只在 starter 模块里。**不要自己再写一份**：`DddTransactionAutoConfiguration` 已在 `@ConditionalOnMissingBean(TransactionOperations.class)` 下产出。
 
 ### 3.2 IEventSerializer
 

@@ -1,18 +1,27 @@
 # 变更追踪
 
-> 本文档说明 `io.pragmatic.ddd.track` 包提供的变更追踪能力：把一对多 / 键值集合的状态拆为基线 / 新增 / 删除三桶，使持久化只做增量 `INSERT` / `DELETE` / `UPDATE`，而非"全删全插"。相关文档：[领域建模](./domain-modeling.md) · [仓储总览](./repository.md) · [MyBatis 集成](../integration/mybatis.md)。
+> 本文档说明 `io.pragmatic.ddd.track` 包提供的变更追踪能力：把一对多集合的状态拆为基线 / 新增 / 更新 / 删除四桶（键值集合为基线 / put / removeKeys 三桶，putMap 按 key 是否在基线分流 INSERT / UPDATE），使持久化只做增量 `INSERT` / `UPDATE` / `DELETE`，而非"全删全插"。相关文档：[领域建模](./domain-modeling.md) · [仓储总览](./repository.md) · [MyBatis 集成](../integration/mybatis.md)。
 
 ## 1. 概述
 
 ### 1.1 核心定位
 
-变更追踪容器用于管理聚合内部**有独立 DB 行的集合元素**（子实体或独立表值对象）的生命周期差量。容器在内存中维护三桶状态，应用层按领域语义调用 `append` / `remove` / `update` / `put`，持久化阶段只消费差量发增量 SQL。
+变更追踪容器用于管理聚合内部**有独立 DB 行的集合元素**（子实体或独立表值对象）的生命周期差量。容器在内存中维护四桶状态，应用层按领域语义调用 `append` / `replace` / `removeById` / `alignWith` / `put`，持久化阶段只消费差量发增量 SQL。**改一行用 `replace`**（发 UPDATE），不再 `removeById(旧) + append(新)`（那会变成 DELETE + INSERT 并重置审计字段）。
 
 ```text
-initCollection / initMap   基线（DB 加载时已有，不变）
-appendList / putMap        新增 / 待 PUT 桶 → 持久化发 INSERT
-removeList / removeKeys    删除桶 → 持久化发 DELETE
+TrackedList（四桶）
+  initCollection   基线（DB 加载时已有，不变）
+  appendList       新增桶 → INSERT
+  updatedMap       更新桶 → UPDATE 同一行
+  removedMap       删除桶 → DELETE
+
+TrackedMap（三桶）
+  initMap          基线
+  putMap           待写桶：key 不在基线 → INSERT；key 已在基线 → UPDATE
+  removeKeys       删除桶 → DELETE
 ```
+
+仓储消费顺序固定为 **DELETE → UPDATE → INSERT**（`getRemovedItems()` → `getUpdatedItems()` → `getAppendedItems()`）。
 
 | 容器 | 行标识来源 | 适用场景 |
 | --- | --- | --- |
@@ -28,8 +37,8 @@ removeList / removeKeys    删除桶 → 持久化发 DELETE
 ```text
 ITrackable<ID>                  行标识契约（TrackedList 元素必须实现）
   ↑
-TrackedList<T, ID>             一对多集合追踪（基线 / append / remove 三桶）
-TrackedMap<K, V>               键值追踪（基线 / put / removeKeys 三桶，支持物理 UPDATE）
+TrackedList<T, ID>             一对多集合追踪（基线 / 新增 / 更新 / 删除四桶）
+TrackedMap<K, V>               键值追踪（基线 / put / removeKeys 三桶，putMap 按 key 分流 INSERT / UPDATE）
 ```
 
 ## 2. 核心概念详解
@@ -50,13 +59,16 @@ public interface ITrackable<ID> {
 
 ### 2.2 `TrackedList<T, ID>` 一对多集合追踪
 
-#### 2.2.1 三桶设计
+#### 2.2.1 四桶设计
 
 ```text
 initCollection（基线）    ← DB 加载时已有的子项，不变
 appendList（新增桶）      ← 本次新增的子项 → 持久化发 INSERT
-removeList（删除桶）      ← 本次移除的子项 → 持久化发 DELETE
+updatedMap（更新桶）      ← 本次改字段的子项（同一行） → 持久化发 UPDATE
+removedMap（删除桶）      ← 本次移除的子项 → 持久化发 DELETE
 ```
+
+**为什么必须有更新桶**：若把"改一行"表达为 `removeById(旧) + append(新)`，会退化为 DELETE + INSERT，不仅多一次 IO，还会重写该行的 `created_at` / `created_by`、破坏外键引用。`replace` 把同 id 的新对象放进更新桶，落库是一条 UPDATE。
 
 构造器有两种形态：无参构造（`initCollection = 空`）用于新建聚合；带 `List<T>` 构造用于 DB 加载，且**直接赋引用、不遍历、不拷贝**（MyBatis 懒加载代理原样传入，不触发子查询）。
 
@@ -152,17 +164,23 @@ public void replaceAllItems(List<OrderItem> newItems) {
 #### 2.2.6 读取逻辑视图
 
 ```java
-// 当前逻辑视图 = 基线 + 新增（不含已移除）
+// 当前逻辑视图 = 基线（原位替换、跳过已删除）+ 新增
 List<OrderItem> currentItems = this.items.getAllItems();
 
-// 仅基线
+// 仅基线（原貌）
 List<OrderItem> initItems = this.items.getInitItems();
 
-// 仅新增
+// 仅新增（待 INSERT）
 List<OrderItem> appendedItems = this.items.getAppendedItems();
 
-// 仅删除
+// 仅更新（待 UPDATE）
+List<OrderItem> updatedItems = this.items.getUpdatedItems();
+
+// 仅删除（待 DELETE）
 List<OrderItem> removedItems = this.items.getRemovedItems();
+
+// 是否存在未落库变更
+boolean dirty = this.items.hasPendingChanges();
 ```
 
 ### 2.3 `TrackedMap<K, V>` Map 追踪
@@ -176,12 +194,14 @@ List<OrderItem> removedItems = this.items.getRemovedItems();
 | `remove(k)` 且 k 在基线 | DELETE | `getRemovedEntries()` |
 
 ```java
-TrackedMap<String, OrderItem, Long> itemMap = new TrackedMap<>();
+TrackedMap<String, OrderItem> itemMap = new TrackedMap<>();
 
 itemMap.put("SKU-001", item1);     // 新增（INSERT 候选）
 itemMap.put("SKU-001", item2);     // 同 key 替换（UPDATE 候选）
 itemMap.remove("SKU-002");         // 删除（DELETE 候选）
-OrderItem item = itemMap.get("SKU-001"); // 读取
+
+// 读取：没有单 key 的 get，取整体快照后自行索引
+OrderItem item = itemMap.getAllEntries().get("SKU-001");
 ```
 
 若需"删旧插新"语义，可对同一 key 先 `remove` 再 `put`：该 key 从 `getUpdatedEntries()` 移到 `getInsertedEntries()`（净重新新增），持久化发 INSERT 新行。
@@ -296,7 +316,7 @@ t1  首次调用 getItems() / getAllItems() / getInitCollection()
       → 惰性物化：遍历代理 → 触发 selectItemsByOrderId → 返回真实子项
       → 物化为内部可变 ArrayList（一次性拷贝）★
 
-t2  此后读路径为 O(1)，就地修改（remove/clear）直接作用于本地集合
+t2  此后读路径为 O(1)，就地修改（replace/removeById/removeAll）直接作用于本地集合
 ```
 
 若不需要懒加载，去掉 `fetchType="lazy"` 即可在加载时立即带齐子项（无参构造后立即物化）。
@@ -317,7 +337,7 @@ public class OrderRepository {
 
 ### 3.5 仓储增量写入
 
-持久化消费两桶差量，只发增量 SQL：
+持久化消费四桶差量，只发增量 SQL，且**顺序固定为 DELETE → UPDATE → INSERT**：
 
 ```java
 @Repository
@@ -337,6 +357,11 @@ public class OrderRepository {
             itemMapper.batchDeleteByIds(ids);
         }
 
+        // 改一行：只更新可变字段，不得重写 created_at / created_by
+        if (!items.getUpdatedItems().isEmpty()) {
+            itemMapper.batchUpdate(items.getUpdatedItems());
+        }
+
         if (!items.getAppendedItems().isEmpty()) {
             itemMapper.batchInsert(order.getId(), items.getAppendedItems());
         }
@@ -344,7 +369,7 @@ public class OrderRepository {
 }
 ```
 
-`TrackedMap` 多一态 `UPDATE`，消费方式如下：
+`TrackedMap` 的 `putMap` 按 key 是否在基线分流为 INSERT / UPDATE，消费方式如下：
 
 ```java
 public void save(Product product) {
@@ -362,7 +387,7 @@ public void save(Product product) {
 ```
 
 :::: tip 读 API 不触发子查询
-`getAppendedItems()` / `getRemovedItems()` / `getInsertedEntries()` / `getUpdatedEntries()` / `getRemovedEntries()` 只读变更桶，**不访问基线**，因此仓储写入阶段不会触发懒加载子查询。`getAllItems()` / `getInitItems()` 访问基线时：首次触发惰性物化（子查询），物化后不再触发、读路径 O(1)。`update()` / `removeById()` / `replace()` 也会触发物化建索引。
+`getAppendedItems()` / `getUpdatedItems()` / `getRemovedItems()` / `getInsertedEntries()` / `getUpdatedEntries()` / `getRemovedEntries()` 只读变更桶，**不访问基线**，因此仓储写入阶段不会触发懒加载子查询。`getAllItems()` / `getInitItems()` 访问基线时：首次触发惰性物化（子查询），物化后不再触发、读路径 O(1)。`replace()` / `removeById()` / `alignWith()` 也会触发物化建索引。
 ::::
 
 ### 3.6 TrackedMap 的映射注意点
@@ -416,17 +441,17 @@ public void setAttributes(List<Attribute> list) {
 
 `TrackedList` 构造时直接赋引用（不遍历）。传入 MyBatis 懒加载代理时，代理原样保存在 `initCollection`，不触发子查询。
 
-**惰性物化**：首次访问基线（`getInitCollection()`）时，若其仍为不可变懒加载代理，则触发子查询并物化为内部可变 `ArrayList`（`initMaterialized = true`，一次性拷贝、替换字段引用）。物化后才可对基线做就地修改（remove/clear），读路径 O(1)。
+**惰性物化**：首次访问基线（`getInitCollection()`）时，若其仍为不可变懒加载代理，则触发子查询并物化为内部可变 `ArrayList`（`initMaterialized = true`，一次性拷贝、替换字段引用）。物化后才可对基线做就地修改（replace / removeById / removeAll），读路径 O(1)。
 
-**惰性索引**：首次调用 `update` / `replace` / `removeById` 时，先经惰性物化拿到可变基线，再按 `id()` 建 `initMap` 精确索引。
+**惰性索引**：首次调用 `replace` / `removeById` / `alignWith` 时，先经惰性物化拿到可变基线，再按 `id()` 建 `initMap` 精确索引。
 
 | 操作 | 触发物化/子查询 | 说明 |
 | --- | --- | --- |
 | 无参 `new TrackedList<>()` | 否 | `initCollection = 空 ArrayList`，已物化 |
 | MyBatis 反射设 `initCollection = proxy` | 否 | 设引用，不读元素 |
 | `getAllItems()` / `getInitItems()` | 首次是、之后否 | 首次触发物化；物化后 O(1) |
-| `getAppendedItems()` / `getRemovedItems()` | 否 | 只读 append/remove 桶，不访问基线 |
-| `update(old, new)` | 首次是、之后否 | 先物化再触发 `initMap()` 建索引 |
+| `getAppendedItems()` / `getUpdatedItems()` / `getRemovedItems()` | 否 | 只读新增/更新/删除桶，不访问基线 |
+| `replace(item)` | 首次是、之后否 | 先物化再触发 `initMap()` 建索引 |
 | `removeById(id)` | 首次是、之后否 | 同上 |
 | `getInserted/Updated/RemovedEntries()` | 否 | 只读 putMap + removeKeys（TrackedMap） |
 
@@ -434,9 +459,18 @@ public void setAttributes(List<Attribute> list) {
 `TrackedList` 构造时直接赋引用（不遍历、不拷贝），传入 MyBatis 懒加载代理时不会触发子查询。首次访问基线时才触发子查询并物化为本地可变 `ArrayList`；物化后不再重复触发，读路径 O(1)，就地修改正常执行。
 ::::
 
-### 4.2 结构差量 vs 字段修改
+### 4.2 结构差量与字段修改
 
-本容器只负责集合的**结构差量**：哪些子行要 INSERT（append）/ DELETE（remove）。"更新集合中某项"= 用新对象替换旧对象 = `remove(旧) + append(新)`，旧项发 DELETE、新项发 INSERT。容器**不引入**"原地 UPDATE 字段"的第四态；子项字段修改的源头由调用方负责——外部产生新对象，调用 `update(old, new)`。`TrackedMap` 例外：`put` 同 key 即物理 UPDATE 同一行。
+本容器同时覆盖两类变更：**结构差量**（哪些子行要 INSERT / DELETE）与**同行改字段**（哪些子行要 UPDATE）。
+
+| 业务意图 | 调用 | 落桶 | 落库 |
+| --- | --- | --- | --- |
+| 新增一行 | `append(item)` | 新增桶 | INSERT |
+| 改一行的字段 | `replace(newItem)`（同 id） | 更新桶 | UPDATE 同一行 |
+| 删除一行 | `removeById(id)` | 删除桶 | DELETE |
+| 整表物理换行 | `clearAndAppend(list)` | 基线全入删除桶 + 入参全入新增桶 | DELETE + INSERT |
+
+**不要**用 `removeById(旧) + append(新)` 表达"改一行"：那是 DELETE + INSERT，会重置审计字段、多一次 IO，并可能撞外键。`TrackedMap` 同理：`put` 同 key 即物理 UPDATE。
 
 ### 4.3 行标识定位契约
 
@@ -452,29 +486,23 @@ MyBatis 直接反射设置 `TrackedList.initCollection` / `TrackedMap.initMap` �
 
 ## 5. 异常与错误处理体系
 
-### 5.1 `TrackedList.update` 行标识未命中
+### 5.1 `replace` / `alignWith` 的异常与奇路径
 
-`TrackedList.update(oldItem, newItem)` 在 `oldItem.id()` 未命中基线时抛 `IllegalArgumentException`：
+`update(oldItem, newItem)` 自 2.2.0 起 **`@Deprecated`**，且仅做入参校验（新旧 id 不同、或新旧 id 均不在基线及各桶时抛 `IllegalStateException`），**不要再使用**：同 id 改字段直接 `replace(item)`，换行用 `removeById(id) + append(item)` 或 `clearAndAppend(list)`。
 
-```java
-public void update(T oldItem, T newItem) {
-    T removed = initMap().remove(oldItem.id());
-    if (removed == null) {
-        throw new IllegalArgumentException(
-                "oldItem.id()=[" + oldItem.id() + "] not found in init collection");
-    }
-    // ...
-}
-```
+`replace(item)` 本身不抛"未命中"异常：id 不在基线且不在任何桶时按新增处理（进新增桶发 INSERT，可能撞唯一键）；因此「改一行」必须先按聚合加载基线。
 
-规避方式：调用 `update` 前确保 `oldItem.id()` 来自 `getInitItems()` / `getAllItems()` 中的真实基线项；新建尚未持久化（无 id）的子项应走 `append` 而非 `update`。
+`alignWith(incoming)` 入参必须是**完整集合**（漏传即删）；传 `null` 抛 `IllegalArgumentException`。
+
+错误用法：新建尚未持久化（无 id）的子项应走 `append`；`replace` 传入未知 id 会被当成新行插入。
 
 ### 5.2 错误用法汇总
 
-| 错误用法 | 后果 | 正确做法 |
-| --- | --- | --- |
-| 对无 id 的新子项调用 `update` | 抛 `IllegalArgumentException` | 用 `append` |
-| 直接修改读 API 返回的快照集合 | 不影响容器，变更丢失 | 调用 `append` / `removeById` / `put` |
+| 用 `removeById(旧) + append(新)` 改一行 | 退化为 DELETE + INSERT，重写审计字段、多一次 IO | 用 `replace(newItem)` |
+| 对无 id 的新子项调用 `replace` | id 为空 → 按新增处理（进新增桶） | 新子项用 `append` |
+| 不加载基线就直接 `replace` 一个库里已有的行 | 未知 id 按新增，变成 INSERT 并可能撞唯一键 | 先按聚合加载基线再 `replace` |
+| 仓储只消费两桶（漏 `getUpdatedItems()`） | **静默丢更新，编译期无任何提示** | 按 DELETE → UPDATE → INSERT 消费四桶 |
+| 直接修改读 API 返回的快照集合 | 不影响容器，变更丢失 | 调用 `append` / `replace` / `removeById` / `put` |
 | 子项 `equals/hashCode` 不按 id | 删除误删/漏删 | 按 `id()` 实现等同性 |
 | `ITrackable.id()` 与 `getEntityId()` 混用 | 行定位错位 | 区分持久化行标识与领域身份 |
 
@@ -483,9 +511,9 @@ public void update(T oldItem, T newItem) {
 | 概念 | 使用方式 | 最关键约束 |
 | --- | --- | --- |
 | `ITrackable` | 子项实现 `id()` 返回行标识 | 与 `IEntity.getEntityId()` 不同层次，不可混用 |
-| `TrackedList` | `append` / `replace` / `removeById` / `update` | 构造不遍历（懒加载友好）；首次访问基线惰性物化；`update` 未命中基线抛 `IllegalArgumentException` |
-| `TrackedMap` | `put` / `remove` | key 即行标识；同 key `put` = 物理 UPDATE |
-| 读 API | `getAppended/Removed/Init/AllItems`、`getInserted/Updated/RemovedEntries` | 均返回不可变快照 |
+| `TrackedList` | `append` / `replace` / `removeById` / `clearAndAppend` / `alignWith` | 构造不遍历（懒加载友好）；首次访问基线惰性物化；`update(old,new)` 已 `@Deprecated` |
+| `TrackedMap` | `put` / `putAll` / `remove` / `removeEntry` / `clear` | key 即行标识；同 key `put` = 物理 UPDATE |
+| 读 API | `getAppended/Updated/Removed/Init/AllItems`、`getInserted/Updated/RemovedEntries`、`hasPendingChanges` | 均返回不可变快照 |
 | MyBatis 集成 | `<association>` 嵌套 `<collection property="initCollection">` | 内部字段非 final；关闭 aggressive 懒加载 |
 
 **下一步阅读**

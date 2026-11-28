@@ -18,7 +18,9 @@ RocketMQ 基础设施配置是**应用级一次装配**，不是按聚合复制�
 
 > ⚠️ **常见误区**：多聚合应用里按聚合复制 `orderRocketMQConfig` / `productRocketMQConfig` 各配一套是**反模式**——连接、生产者、事件管理器必须全局共享，Topic 由应用级路由表统一解析。
 
-## 2. 应用级装配（RocketMQConfig）
+## 2. 应用级装配（未使用 starter 时）
+
+> 框架侧的配置载体是 **`RocketMqProperties`**（`io.pragmatic.ddd.rocketmq`，`static bind(IConfigurationSource)`）与聚合配置门面 **`RocketMqConfiguration`**（`extends AbstractConfiguration`）。**不存在 `RocketMqConfig` 这个类**，不要把 `RocketMQConfig`（你自己的 `@Configuration` 类名）与框架配置类混为一谈。
 
 ### 2.1 位置
 
@@ -35,7 +37,7 @@ public class RocketMQConfig {
 
     /** 1. 统一配置：从 Spring Environment 按 rocketmq 前缀绑定 */
     @Bean
-    public RocketMqConfig rocketMqConfig(Environment environment) {
+    public RocketMqProperties rocketMqProperties(Environment environment) {
         MapConfigurationSource source = new MapConfigurationSource();
         source.put("pragmatic-ddd.event.rocketmq.name-server", environment.getProperty("pragmatic-ddd.event.rocketmq.name-server", "127.0.0.1:9876"));
         source.put("pragmatic-ddd.event.rocketmq.producer-group", environment.getProperty("pragmatic-ddd.event.rocketmq.producer-group", "{app}_producer"));
@@ -43,7 +45,7 @@ public class RocketMQConfig {
         source.put("pragmatic-ddd.event.rocketmq.retry-times-when-send-failed", environment.getProperty("pragmatic-ddd.event.rocketmq.retry-times-when-send-failed", "3"));
         source.put("pragmatic-ddd.event.rocketmq.send-msg-timeout", environment.getProperty("pragmatic-ddd.event.rocketmq.send-msg-timeout", "3000"));
         source.put("pragmatic-ddd.event.rocketmq.max-reconsume-times", environment.getProperty("pragmatic-ddd.event.rocketmq.max-reconsume-times", "16"));
-        return RocketMqConfig.bind(source);
+        return RocketMqProperties.bind(source);
     }
 
     /** 2. 主题路由：应用级 ConfigurableTopicResolver，全局默认 topic 一处声明 */
@@ -56,7 +58,7 @@ public class RocketMQConfig {
 
     /** 3. 生产者：派生自统一配置；生命周期由本 Bean 自管（destroyMethod=shutdown） */
     @Bean(destroyMethod = "shutdown")
-    public DefaultMQProducer rocketMqProducer(RocketMqConfig config) {
+    public DefaultMQProducer rocketMqProducer(RocketMqProperties config) {
         DefaultMQProducer producer = new DefaultMQProducer(config.getProducerGroup());
         producer.setNamesrvAddr(config.getNameServer());
         producer.setRetryTimesWhenSendFailed(config.getRetryTimesWhenSendFailed());
@@ -66,7 +68,7 @@ public class RocketMQConfig {
 
     /** 4. 事件管理器：builder 装配，仅构造不 start，启动延后到 ApplicationRunner */
     @Bean(destroyMethod = "shutdown")
-    public IEventManager eventManager(RocketMqConfig config,
+    public IEventManager eventManager(RocketMqProperties config,
                                       ITopicResolver topicResolver,
                                       DefaultMQProducer producer) {
         return RocketMqEventManager.builder()
@@ -89,8 +91,9 @@ public class RocketMQConfig {
 
 ### 2.3 关键设计点
 
-- **`rocketMqConfig` 是入口**：`RocketMqConfig.bind(source)` 按 `pragmatic-ddd.event.rocketmq` 前缀把配置源映射成强类型对象；上线只需在 `application.yml` 覆盖 `pragmatic-ddd.event.rocketmq.name-server` 等即可。
-- **生产者生命周期自管、与事件管理器解耦**：`@Bean(destroyMethod = "shutdown")` 由 Spring 回收；注入 `RocketMqEventManager` 后，管理器识别为 externalProducer，其 `shutdown` 不会重复关闭。
+- **`rocketMqProperties` 是入口**：`RocketMqProperties.bind(source)` 按 `pragmatic-ddd.event.rocketmq` 前缀把配置源映射成强类型对象；上线只需在 `application.yml` 覆盖 `pragmatic-ddd.event.rocketmq.name-server` 等即可。
+- **Producer 可以不声明**：`RocketMqEventManager` 未注入 `producer` 时按 `RocketMqProperties` 自建并单实例复用（此时 `name-server` 必须配）；外部注入则管理器识别为 externalProducer，只构造不重复回收。
+- **两选一**：用 `pragmatic-ddd-spring-boot` 时本节整段由 `DddRocketMqAutoConfiguration` 代劳（见文首提示），**不要**再手工声明 `IEventManager` / `RocketMqProperties`——默认实现带 `@ConditionalOnMissingBean`，手写会静默覆盖默认装配。
 - **事件管理器受控启停**：构造 Bean 只 `build` 不 start，启动延后到 `ApplicationRunner`（所有 Bean 就绪、`start()` 才真正拉起 Producer/Consumer 收发）；若漏掉 start，Consumer 不会订阅、无消费。`RocketMqEventManager.builder()` 必填 `config` 与 `topicResolver`，`serializer` / `producer` / `orderManager` / `metrics` 可选。
 
 ## 3. 主题路由：应用级 ConfigurableTopicResolver
@@ -154,7 +157,7 @@ public class OrderEventSubscriberRegistry {
 
 ## 5. 事件管理器注册
 
-`RocketMqEventManager` 实现 core 端口 `IEventManager`。声明为 `@Bean` 后，框架在 `EventRegistry` 初始化时扫描并 `registerEventManager`，业务侧无需手动注册。它同时承担：
+`RocketMqEventManager` 实现 core 端口 `IEventManager`。声明为 `@Bean` 后即可经该端口发布消息；**订阅仍需各聚合的 `{Agg}EventSubscriberRegistry` 显式调 `IEventRegistry.registerSubscriber`（框架不扫描、无自动注册），启动由 `DddStartupLifecycle` 在应用就绪后统一调 `start()`**。它同时承担：
 
 - **发布**：`publish` 经 `sharedProducer.send(...)` 投递（外部注入的 Producer 即本装配的 `rocketMqProducer`）。
 - **订阅消费**：`Consumer` 始终由框架内部按 topic 创建（每 topic 独立实例），注册 `MessageListenerConcurrently`，消费异常返回 `RECONSUME_LATER` 兜底最终一致性，重试耗尽进入 `%DLQ%` 死信。
@@ -165,7 +168,7 @@ public class OrderEventSubscriberRegistry {
 
 | 配置键 | 来源 | 建议 | 说明 |
 | --- | --- | --- | --- |
-| `pragmatic-ddd.event.rocketmq.name-server` | `RocketMqConfig.bind` | 外部化配置 | NameServer 地址（Remoting），外部注入 Producer 时也要配 |
+| `pragmatic-ddd.event.rocketmq.name-server` | `RocketMqProperties.bind` | 外部化配置 | NameServer 地址（Remoting）；未外部注入 Producer 时必配 |
 | `pragmatic-ddd.event.rocketmq.producer-group` | 同上 | `{app}_producer` | 生产者组，**应用级**，不要按聚合拆 |
 | `pragmatic-ddd.event.rocketmq.consumer-group` | 同上 | `{app}_consumer` | 消费者组，全局唯一、禁止与 topic 同名 |
 | `pragmatic-ddd.event.rocketmq.retry-times-when-send-failed` | 同上 | `3` | 发送失败重试次数 |
@@ -177,11 +180,12 @@ topic 由应用级 `ConfigurableTopicResolver` 解析（默认 `data_sync_event`
 ## 7. ⚠️ 约束清单
 
 - **禁止硬编码连接地址**：`name-server` 必须经 `environment.getProperty` / 配置源注入，不得写死生产地址到代码。
-- **`eventManager` 必须应用就绪后再 `start()`**：通过 `ApplicationRunner` 触发；漏掉 start，Consumer 不会订阅、事件无人消费。
+- **`eventManager` 必须应用就绪后再 `start()`**：手工装配时用 `ApplicationRunner` 触发；用 starter 时由 `DddStartupLifecycle` 统一触发，勿重复 `start()`。漏掉 start，Consumer 不会订阅、事件无人消费。
 - **序列化器只用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer`**：Outbox 的 `Relay` 反序列化重发与 `RocketMqEventManager` 共用同一 `IEventSerializer` 端口；两套实现导致格式不一致、重发失败。
 - **`consumer-group` 禁止与 topic 同名**：否则 rebalance 抢队列，消费错乱。
 - **同一消费组只允许一个 Consumer 订阅全部 topic**：框架按此模型创建消费通道；禁止按 topic 拆分同组 Consumer——Remoting 会因同组重复注册启动失败，gRPC 会造成订阅关系不一致、部分队列无人消费。topic 分流只扩展 `ConfigurableTopicResolver`，不要改消费通道的创建方式。
-- **Producer 生命周期只能一处回收**：`@Bean(destroyMethod="shutdown")` 自管，注入管理器后由管理器 `externalProducer` 守卫跳过，不要在业务里再 `producer.shutdown()`。
+- **Producer 生命周期只能一处回收**：自建时由管理器随 `shutdown` 回收，外注入时交 `@Bean(destroyMethod="shutdown")` 并用 `externalProducer` 守卫跳过；不要在业务里再 `producer.shutdown()`。
+- **`ITopicResolver` 必须自备**：starter 不提供该 Bean（领域知识），缺位时 `DddRocketMqAutoConfiguration` 的 `@ConditionalOnBean` 静默跳过，事件总线整块不装配且启动不报错。
 
 ## 8. 常见反模式
 
@@ -189,7 +193,8 @@ topic 由应用级 `ConfigurableTopicResolver` 解析（默认 `data_sync_event`
 | --- | --- | --- |
 | **按聚合复制一套 RocketMQConfig** | 多连接、多 producer/consumer group、topic 规则分散 | 应用级一次装配，全聚合共用 |
 | **producer/consumer group 按聚合命名** | 消息中间件连接数爆炸、运维混乱 | 应用级 `{app}_producer` / `{app}_consumer` |
-| 在 `RocketMQConfig` 里手写 `ITopicResolver` 实现 | 重复造轮子、topic 规则分散 | 用 `ConfigurableTopicResolver.builder().globalDefaultTopic(...)` 扩展 |
+| 手写 `ITopicResolver` 实现 | 重复造轮子、topic 规则分散 | 用 `ConfigurableTopicResolver.builder().globalDefaultTopic(...)` 扩展 |
+| 用 starter 时仍手工声明 `IEventManager` / `RocketMqProperties` | 覆盖 `@ConditionalOnMissingBean` 默认装配，丢掉 `destroyMethod=shutdown` 与就绪启动 | 交给 `DddRocketMqAutoConfiguration`，只提供 `ITopicResolver` |
 | 漏掉应用就绪后 `start()` | Consumer 不订阅、事件堆积 | `@Bean(destroyMethod="shutdown")` 构造 + `ApplicationRunner` 调用 `start()` |
 | `.serializer(...)` 自己 new 一个 `Fastjson2EventSerializer` 类 | 与 Outbox Relay 端口不一致、重发失败 | 复用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer` |
 | `consumer-group` 写成与 topic 同名 | rebalance 抢队列、消费丢失 | 消费组与汇聚 topic 区分命名 |

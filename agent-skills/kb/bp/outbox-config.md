@@ -18,7 +18,7 @@
 
 ## 2. 命名与包结构
 
-五个 Bean 为跨聚合**通用**装配，放 `infrastructure/config/`（不绑定聚合）；`SpringTransactionOperations` / `SpringOutboxStatementExecutor` 同层。
+五个 Bean 为跨聚合**通用**装配；`SpringTransactionOperations` / `SpringOutboxStatementExecutor` 同层。**用 starter 时本段整段由 `DddOutboxAutoConfiguration` / `DddTransactionAutoConfiguration` 代劳，勿手写**（默认实现带 `@ConditionalOnMissingBean`，手写会静默覆盖）。
 
 ## 3. 落地顺序（五个 Bean）
 
@@ -40,7 +40,7 @@ IEventManager (RocketMQ) ──────────────────�
 ```java
 @Bean
 public TransactionOperations transactionOperations(PlatformTransactionManager tm) {
-    return new SpringTransactionOperations(tm);   // 用户自备薄适配，core 不含 Spring 绑定
+    return new SpringTransactionOperations(tm);   // 框架类（springboot.bridge），starter 下自动产出
 }
 
 @Bean

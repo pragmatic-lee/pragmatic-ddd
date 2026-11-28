@@ -147,7 +147,7 @@ public class OrderEventSubscriberRegistry {
 
 ## 5. 事件管理器注册
 
-`KafkaEventManager` 实现 core 端口 `IEventManager`。声明为 `@Bean` 后，框架在 `EventRegistry` 初始化时扫描并 `registerEventManager`，业务侧无需手动注册。它同时承担：
+`KafkaEventManager` 实现 core 端口 `IEventManager`。声明为 `@Bean` 后即可经该端口发布消息；**订阅仍需各聚合的 `{Agg}EventSubscriberRegistry` 显式调 `IEventRegistry.registerSubscriber`（框架不扫描、无自动注册），启动由 `DddStartupLifecycle` 在应用就绪后统一调 `start()`**。它同时承担：
 
 - **发布**：`publish` 经内部 `KafkaProducer.send(...)` 投递（value 为 `byte[]`，走有界等待 `sendTimeoutMs`）。
 - **订阅消费**：`start()` 按 `pragmatic-ddd.event.kafka.concurrency` 创建多个独立 `KafkaConsumer`（同 `group.id`），各在独立后台线程 poll，由 Kafka 按分区自动负载均衡；消费成功按分区提交 offset。

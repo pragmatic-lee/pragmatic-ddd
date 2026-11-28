@@ -358,9 +358,9 @@ RuntimeException
 
 | 元素 | 格式 | 示例 |
 | --- | --- | --- |
-| 配置源接口 | `I{后端}ConfigurationSource` | `ISpringConfigurationSource` |
-| 内置配置源类 | `{后端}ConfigurationSource` | `MapConfigurationSource` |
-| 绑定配置类（record/POJO） | `{模块}Config` / `{模块}Configuration` | `RocketMqConfig`、`MybatisConfig` |
+| 配置源接口 | 固定 `IConfigurationSource`（不按后端拆分接口） | `IConfigurationSource` |
+| 配置源实现类 | `{后端}ConfigurationSource` | `MapConfigurationSource`、`EnvironmentConfigurationSource`（`springboot.bridge`） |
+| 绑定配置类（record/POJO） | `{模块}Properties` / `{模块}Config` | `RocketMqProperties`、`KafkaProperties`、`MybatisConfig` |
 | 配置键 | kebab-case，小写下划线连字符，按模块前缀分组 | `rocketmq.name-server`、`order.max-retry` |
 | 特性键 | `feature.{语义}` | `feature.new-pricing` |
 | 白名单键 | `{featureKey}.allow.{dimension}` | `feature.beta-api.allow.userId` |

@@ -1,6 +1,6 @@
 # BP 卡：投影读模型代码落地指南（projection-design）
 
-> 源：`documentation/best-practices/projection-design.md` · 派生时间：2026-11-08（新增投影字段领域类型禁令 E4） · 框架版本：2.1.0-SNAPSHOT
+> 源：`documentation/best-practices/projection-design.md` · 派生时间：2026-11-29（补检索器 SPI 无元数据方法约束） · 框架版本：2.2.0
 
 ## 1. 本质与角色（异构副本）
 
@@ -90,6 +90,7 @@ application/{agg}/      OrderWriteService / OrderReadService / service/（sync�
 - 处理器必须按动作分流，且「聚合缺失」一律转 `源.purge(id)`；不得静默跳过——否则残留只能等对账兜底。
 - 源只承载一种索引级全量投影，泛型 `P` 编译期钉死；业务子投影由 `getReducer` 在 Java 内存产出。
 - 能力不对称合法：Redis 只 extends ById 族，调 `search`/`searchPage` 编译期失败。
+- **四个检索器 SPI 上没有 `criteriaType()` / `projectionType()` 元数据方法**：条件类型与投影类型由 `implements` 时的泛型实参钉死，检索实现无法也不需在运行期自报类型；`projectionType()` 只存在于 `IAggregateProjector` / `IReducer` / `AbstractProjectionSource`（供容器按目标子投影取投影器/裁剪器），切勿给 Source 加同名方法。
 - 无运行期回源链、无源登记中心：`queryById` Redis 未命中返回 `null`（不自动回退）；读服务不暴露 `ProjectionSource` 入参。
 - 金额换算只发生在「聚合→全量投影」一次，裁剪器同单位直取；不换算散落字段赋值。
 - `totalCount`/`nextCursor` 取裁剪前；分页在源内完成。
@@ -105,6 +106,7 @@ application/{agg}/      OrderWriteService / OrderReadService / service/（sync�
 | 投影器内做存储读写/版本 | 投影器纯映射，持久化检索在源 |
 | 金额统一转「分」/投影与裁剪各换算 | `BigDecimal` 原样承载，换算只一次并注明 |
 | 源端口 extends 不支撑的族 | 只 extends 真实要支撑的族 |
+| 给 Source/Searcher 加 `criteriaType()` / `projectionType()` | 泛型实参已钉死类型；`projectionType()` 只在 projector/reducer/source 基类上 |
 | 源外另建 `*Searcher` + 登记中心 | 检索是源的方法 |
 | 读服务继承查询基类/注入登记中心 | `implements IQueryApplicationService`，注入源接口 |
 | 读服务把源/ProjectionSource 当入参 | 选源写方法体内，只暴露业务方法 |

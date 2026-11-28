@@ -1,6 +1,6 @@
 # BP 卡：Kafka 配置设计原则（kafka-config）
 
-> 源：`documentation/best-practices/kafka-config.md` · 派生时间：2026-10-18 · 框架版本：2.0.0
+> 源：`documentation/best-practices/kafka-config.md` · 派生时间：2026-11-29 · 框架版本：2.2.0
 
 ## 1. 本质与定位
 
@@ -115,6 +115,7 @@ public class OrderEventSubscriberRegistry {
 
 - 禁止硬编码 `bootstrap-servers`，经 `environment.getProperty` / 配置源注入。
 - `eventManager` 必须应用就绪后 `start()`。
+- **订阅登记不在此处**：框架不扫描 `IHandle` 实现、也无自动注册，须各聚合 `{Agg}EventSubscriberRegistry` 显式 `IEventRegistry.registerSubscriber`；漏写则事件发布后无人消费且无任何提示（启动由 `DddStartupLifecycle` 触发，详见 `domain-service.md`）。
 - 序列化器只用 `io.pragmatic.ddd.kafka.KafkaEventSerializer`（与 RocketMQ 的 `Fastjson2EventSerializer` 同名但**不可跨模块共享**）；启用 Outbox 时 `IEventSerializer` Bean 必须与 `KafkaEventManager` 用的 `KafkaEventSerializer` 同一实现。
 - `KafkaConfig` 与 `RocketMQConfig` 互斥：靠 `@ConditionalOnProperty` 切换，否则两个 `IEventManager` Bean 事件发向两处。
 - `enable.auto.commit` 由框架强制 `false`（位移由消费成功后分区级 `commitSync` 提交，禁止覆盖为 true，破坏重试/死信语义）。

@@ -81,7 +81,7 @@ IRepository                           源（implements 查询族 SPI）
 
 | 类型 | 角色 | 最关键约束 |
 | --- | --- | --- |
-| `IRepository<ID, T>` | 聚合持久化契约：`insert` / `update` / `save` / `findById` / `remove` / `existsById` / `currentVersion` | `save` 按 `isNew()` 路由 `insert` / `update`；`findById` 未命中返回 `null`；`currentVersion` 返回写模型权威版本 V，无此聚合返回 `-1`，**不是异常**，而是 ORPHAN 的判定输入 |
+| `IRepository<ID, T>` | 聚合持久化契约：`insert` / `update` / `save` / `findById` / `remove` / `existsById` / `currentVersion` | `save` **删除意图优先**：`isEntityDelete()` → `remove`，否则 `isNew()` → `insert`，其余 `update`，实现方不得覆写本方法判断删除；`findById` 未命中返回 `null`；`currentVersion` 返回写模型权威版本 V，无此聚合返回 `-1`，**不是异常**，而是 ORPHAN 的判定输入 |
 | `AbstractRepository<ID, T>` | 固定落库流程：落库前统一触发 `triggerDataSyncHook` 再委托 `doXxx` | 子类只实现 `doInsert` / `doUpdate` / `doRemove`；若覆写 `insert` / `update` / `remove` 必须自行触发钩子，否则异构事件收集被绕过 |
 | `AggregateRoot<ID>`（`base` 包） | 提供 `oldVersion` / `newVersion` 与数据同步钩子 | `update` 以 `WHERE version = oldVersion` 做乐观锁，命中 0 行即并发冲突 |
 
