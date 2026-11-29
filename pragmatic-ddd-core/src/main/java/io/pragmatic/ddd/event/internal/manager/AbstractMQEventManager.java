@@ -2,14 +2,18 @@ package io.pragmatic.ddd.event.internal.manager;
 
 import io.pragmatic.ddd.event.IDomainEvent;
 import io.pragmatic.ddd.event.internal.defaults.ConfigurableTopicResolver;
+import io.pragmatic.ddd.event.internal.defaults.SubscriberFactory;
 import io.pragmatic.ddd.event.internal.model.DeliveryPolicy;
 import io.pragmatic.ddd.event.internal.model.SubscribeData;
 import io.pragmatic.ddd.event.internal.model.SubscriberInfo;
 import io.pragmatic.ddd.event.internal.subscriber.AbstractEventSubscriber;
 import io.pragmatic.ddd.event.spi.ExecuteStatus;
 import io.pragmatic.ddd.event.spi.IEventSerializer;
+import io.pragmatic.ddd.event.spi.IExecuteCondition;
+import io.pragmatic.ddd.event.spi.ISubscriber;
 import io.pragmatic.ddd.event.spi.ISubscriberOrderManager;
 import io.pragmatic.ddd.event.spi.ITopicResolver;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,8 +23,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -31,12 +37,17 @@ import java.util.stream.Collectors;
  */
 public abstract class AbstractMQEventManager extends AbstractEventManager {
 
+    /** 单根分发节点别名（框架保留别名，业务不得注册）。 */
+    protected static final String DISPATCH_ALIAS = "__dispatch__";
+
     private static final Logger log = LoggerFactory.getLogger(AbstractMQEventManager.class);
 
     private final IEventSerializer serializer;
     private final ITopicResolver topicResolver;
     private final Set<String> initializedTopics = new HashSet<>();
     private final AtomicBoolean routingDiagnosed = new AtomicBoolean(false);
+    /** 已注册扇出根的事件名（注册期写入、运行期只读）。 */
+    private final Set<String> fanoutRoots = ConcurrentHashMap.newKeySet();
 
     protected AbstractMQEventManager(
                                      ISubscriberOrderManager orderManager,
@@ -45,6 +56,82 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
         super(orderManager);
         this.serializer = serializer;
         this.topicResolver = topicResolver;
+    }
+
+    // ══════════════════════════════════════════════
+    // 单根分发：注册期（节点 / 改写 / 校验）
+    // ══════════════════════════════════════════════
+
+    /**
+     * 为指定事件注册单根分发节点：建空处理器节点，并把无真依赖的订阅者改挂到它下面。
+     *
+     * @param <T>       领域事件类型
+     * @param eventType 需要恒定写路径的事件类型
+     */
+    @Override
+    public <T extends IDomainEvent> void registerFanoutRoot(Class<T> eventType) {
+        String eventName = eventType.getSimpleName();
+        if (this.fanoutRoots.contains(eventName)) {
+            return;
+        }
+        if (this.subscribers.containsKey(eventName)) {
+            throw new IllegalStateException(
+                    "registerFanoutRoot 必须在该事件的第一个订阅者之前调用: " + eventName);
+        }
+        // 必须走 super：绕开本类 doRegister 的保留别名校验，否则框架自己的节点会被拦下
+        super.doRegister(DISPATCH_ALIAS,
+                SubscriberFactory.build(eventType, event -> {
+                }),
+                null,
+                ISubscriberOrderManager.ROOT_ALIAS,
+                DeliveryPolicy.IMMEDIATE);
+        this.fanoutRoots.add(eventName);
+    }
+
+    /**
+     * 单根模式下把无真依赖的前置关系改写到分发节点；分发节点自身仍挂虚拟根。
+     */
+    @Override
+    protected String resolveDependAlias(String eventName,
+                                        String subscriberAlias,
+                                        String dependAlias) {
+        if (DISPATCH_ALIAS.equals(subscriberAlias)) {
+            return ISubscriberOrderManager.ROOT_ALIAS;
+        }
+        if (!this.fanoutRoots.contains(eventName)) {
+            return super.resolveDependAlias(eventName, subscriberAlias, dependAlias);
+        }
+        if (StringUtils.isBlank(dependAlias)
+                || ISubscriberOrderManager.ROOT_ALIAS.equals(dependAlias)) {
+            return DISPATCH_ALIAS;
+        }
+        return dependAlias;
+    }
+
+    /**
+     * 注册前校验：保留别名与分发节点前置依赖。
+     */
+    @SuppressWarnings("rawtypes")
+    @Override
+    protected void doRegister(String subscriberCode,
+                              ISubscriber subscriber,
+                              IExecuteCondition condition,
+                              String dependSubscriber,
+                              DeliveryPolicy policy) {
+        if (DISPATCH_ALIAS.equals(subscriberCode)) {
+            throw new IllegalArgumentException("'" + DISPATCH_ALIAS + "' 是框架保留别名，业务不得注册");
+        }
+        String eventName = subscriber.subscribedToEventType().getSimpleName();
+        if (DISPATCH_ALIAS.equals(dependSubscriber) && !this.fanoutRoots.contains(eventName)) {
+            throw new IllegalStateException(
+                    "依赖 " + DISPATCH_ALIAS + " 前必须先调用 registerFanoutRoot: " + eventName);
+        }
+        super.doRegister(subscriberCode, subscriber, condition, dependSubscriber, policy);
+    }
+
+    @Override
+    protected boolean isInternalSubscriber(String alias) {
+        return DISPATCH_ALIAS.equals(alias);
     }
 
     // ══════════════════════════════════════════════
@@ -116,6 +203,7 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
      * 该方法为框架内部初始化步骤，由子类 start() 自包含调用，不应由使用方手动调用。
      */
     protected void initTopics() {
+        this.validateFanoutRoots();
         this.diagnoseRouting();
         Set<String> allTopics = topicResolver.getAllTopics();
         Set<String> newTopics = new HashSet<>(allTopics);
@@ -125,6 +213,32 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
         }
         initializeTopics(newTopics);
         this.initializedTopics.addAll(newTopics);
+    }
+
+    /**
+     * 启动期断言：注册了扇出根的事件，根订阅者必须恰为分发节点，且分发 topic 可解析。
+     */
+    private void validateFanoutRoots() {
+        if (this.orderManager == null || this.fanoutRoots.isEmpty()) {
+            return;
+        }
+        for (String eventName : this.fanoutRoots) {
+            List<String> roots = this.orderManager.findRootSubscribers(eventName);
+            if (roots.size() != 1 || !DISPATCH_ALIAS.equals(roots.get(0))) {
+                throw new IllegalStateException(
+                        "单根分发拓扑被破坏，事件 " + eventName + " 的根订阅者为: " + roots);
+            }
+            Map<String, SubscriberInfo> subscriberMap = this.subscribers.get(eventName);
+            if (subscriberMap == null || subscriberMap.isEmpty()) {
+                continue;
+            }
+            Class<? extends IDomainEvent> eventType = subscriberMap.values().iterator().next()
+                    .subscriber().subscribedToEventType();
+            if (this.topicResolver.resolveForType(eventType) == null) {
+                throw new IllegalStateException(
+                        "事件 " + eventName + " 已注册扇出根，但分发 topic 无法解析（请补事件级或全局默认 topic）");
+            }
+        }
     }
 
     /**
@@ -149,7 +263,7 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
                 noTopicEvents.add(entry.getKey());
                 continue;
             }
-            topicToEvents.computeIfAbsent(topic, key -> new ArrayList<>()).add(entry.getKey());
+            topicToEvents.computeIfAbsent(topic, key -> new ArrayList<>()).add(this.decorateEventName(entry.getKey()));
             if (!configurable.isExplicitlyConfigured(eventType)) {
                 unconfiguredEvents.add(entry.getKey());
             }
@@ -157,6 +271,10 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
         if (!topicToEvents.isEmpty()) {
             topicToEvents.replaceAll((topic, events) -> events.stream().sorted().toList());
             log.info("事件 topic 路由概览: {}", topicToEvents);
+        }
+        if (!this.fanoutRoots.isEmpty()) {
+            log.info("单根分发拓扑: {}", this.fanoutTopology());
+            this.warnEmptyFanoutRoots();
         }
         if (!unconfiguredEvents.isEmpty()) {
             List<String> sorted = unconfiguredEvents.stream().sorted().toList();
@@ -168,6 +286,42 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
         }
     }
 
+    /**
+     * 聚合概览行里的单根模式标记。
+     */
+    private String decorateEventName(String eventName) {
+        if (this.fanoutRoots.contains(eventName)) {
+            return eventName + " [SINGLE_ROOT]";
+        }
+        return eventName;
+    }
+
+    /**
+     * 单根分发拓扑：事件 -> 分发节点 -> 业务后继。
+     */
+    private Map<String, String> fanoutTopology() {
+        Map<String, String> topology = new TreeMap<>();
+        for (String eventName : this.fanoutRoots) {
+            List<String> successors = Optional.ofNullable(this.orderManager)
+                    .map(manager -> manager.findNextSubscribers(eventName, DISPATCH_ALIAS))
+                    .orElseGet(List::of);
+            topology.put(eventName, DISPATCH_ALIAS + " -> " + successors);
+        }
+        return topology;
+    }
+
+    /**
+     * 扇出根事件无业务后继时告警：每次 publish 会白发一条分发消息。
+     */
+    private void warnEmptyFanoutRoots() {
+        if (this.orderManager == null) {
+            return;
+        }
+        this.fanoutRoots.stream()
+                .filter(eventName -> this.orderManager.findNextSubscribers(eventName, DISPATCH_ALIAS).isEmpty())
+                .sorted()
+                .forEach(eventName -> log.warn("事件已注册扇出根但无业务订阅者，将产生空扇出: {}", eventName));
+    }
 
     // ══════════════════════════════════════════════
     // 序列化 helper
@@ -266,8 +420,12 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
             log.warn("消费消息未找到事件类型订阅者 event={} topic={}，消息将被忽略", event, mqTopic);
             return;
         }
-        AbstractEventSubscriber<?> subscriber =
-                (AbstractEventSubscriber<?>) subscriberList.get(subscribeData.getName()).subscriber();
+        SubscriberInfo info = subscriberList.get(subscribeData.getName());
+        if (info == null) {
+            this.handleUnresolvedAlias(subscribeData, subscriberList, mqTopic);
+            return;
+        }
+        AbstractEventSubscriber<?> subscriber = (AbstractEventSubscriber<?>) info.subscriber();
         if (subscriber != null) {
             // 用「管理器」serializer 一次性反序列化，类型来自订阅者声明
             Class<? extends IDomainEvent> eventType = subscriber.subscribedToEventType();
@@ -281,5 +439,34 @@ public abstract class AbstractMQEventManager extends AbstractEventManager {
                 nextSubscribers.forEach(s -> this.publish(iDomainEvent, s, subscribeData.getOnlyThis()));
             }
         }
+    }
+
+    /**
+     * 别名在本实例解析不到订阅者：分发消息做兼容扇出，其余记 ERROR 后丢弃。
+     *
+     * @param subscribeData  消息载体
+     * @param subscriberList 该事件已注册的订阅者
+     * @param mqTopic        消息所在 topic（仅日志用）
+     */
+    private void handleUnresolvedAlias(SubscribeData subscribeData,
+                                       Map<String, SubscriberInfo> subscriberList,
+                                       String mqTopic) {
+        String event = subscribeData.getRealEventName();
+        if (!DISPATCH_ALIAS.equals(subscribeData.getName())) {
+            log.error("消费消息未找到订阅者，消息被丢弃 event={} subscriber={} topic={}",
+                    event, subscribeData.getName(), mqTopic);
+            return;
+        }
+        List<String> roots = Optional.ofNullable(this.orderManager)
+                .map(manager -> manager.findRootSubscribers(event))
+                .orElseGet(() -> List.copyOf(subscriberList.keySet()));
+        if (roots.isEmpty()) {
+            log.error("分发消息无法扇出：本实例既无分发节点也无根订阅者 event={} topic={}", event, mqTopic);
+            return;
+        }
+        Class<? extends IDomainEvent> eventType =
+                subscriberList.values().iterator().next().subscriber().subscribedToEventType();
+        IDomainEvent iDomainEvent = serializer.deserialize(subscribeData.getEventData(), eventType);
+        roots.forEach(alias -> this.publish(iDomainEvent, alias, false));
     }
 }

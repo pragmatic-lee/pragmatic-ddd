@@ -79,6 +79,11 @@ public class ThrowingEventManager implements IEventManager {
     }
 
     @Override
+    public <T extends IDomainEvent> void registerFanoutRoot(Class<T> eventType) {
+        // 测试夹具不承载分发能力，忽略
+    }
+
+    @Override
     public void start() {
         // 测试夹具不涉及生命周期
     }

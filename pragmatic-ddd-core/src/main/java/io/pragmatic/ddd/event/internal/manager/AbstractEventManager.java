@@ -7,6 +7,8 @@ import io.pragmatic.ddd.event.internal.defaults.DefaultExecuteCondition;
 import io.pragmatic.ddd.event.internal.defaults.SubscriberFactory;
 import io.pragmatic.ddd.event.spi.*;
 import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.List;
@@ -24,6 +26,8 @@ import static java.util.stream.Collectors.toMap;
  * @author wizard-lee
  */
 public abstract class AbstractEventManager implements IEventManager {
+
+    private static final Logger log = LoggerFactory.getLogger(AbstractEventManager.class);
 
     protected final ConcurrentHashMap<String, Map<String, SubscriberInfo>> subscribers = new ConcurrentHashMap<>();
     private final IExecuteCondition<IDomainEvent> defaultCondition = new DefaultExecuteCondition<>();
@@ -122,8 +126,19 @@ public abstract class AbstractEventManager implements IEventManager {
                 .stream()
                 .collect(Collectors.toMap(Map.Entry::getKey,
                         v -> v.getValue().values().stream().map(SubscriberInfo::alias)
+                                .filter(alias -> !this.isInternalSubscriber(alias))
                                 .collect(toList()))
                 );
+    }
+
+    /**
+     * 是否为框架内部节点（对内可见、对外隐藏）。
+     *
+     * @param alias 订阅者别名
+     * @return 内部节点返回 true
+     */
+    protected boolean isInternalSubscriber(String alias) {
+        return false;
     }
 
     @Override
@@ -157,6 +172,34 @@ public abstract class AbstractEventManager implements IEventManager {
     }
 
     /**
+     * 声明某事件使用单根分发。基类不承载分发能力，默认忽略并告警。
+     *
+     * @param <T>       领域事件类型
+     * @param eventType 需要恒定写路径的事件类型
+     */
+    @Override
+    public <T extends IDomainEvent> void registerFanoutRoot(Class<T> eventType) {
+        log.warn("当前事件管理器不支持单根分发，已忽略: {}", eventType.getSimpleName());
+    }
+
+    /**
+     * 解析订阅者的前置依赖别名，缺省挂虚拟根。MQ 实现据此改写到分发节点。
+     *
+     * @param eventName       事件名
+     * @param subscriberAlias 当前订阅者别名
+     * @param dependAlias     登记时的前置依赖别名（可能为空白）
+     * @return 应登记的前置依赖别名
+     */
+    protected String resolveDependAlias(String eventName,
+                                        String subscriberAlias,
+                                        String dependAlias) {
+        if (StringUtils.isBlank(dependAlias)) {
+            return ISubscriberOrderManager.ROOT_ALIAS;
+        }
+        return dependAlias;
+    }
+
+    /**
      * 完成单个订阅者的注册与依赖登记。
      *
      * @param subscriberCode   订阅者别名
@@ -169,6 +212,10 @@ public abstract class AbstractEventManager implements IEventManager {
                               IExecuteCondition condition,
                               String dependSubscriber,
                               DeliveryPolicy policy) {
+        if (ISubscriberOrderManager.ROOT_ALIAS.equals(subscriberCode)) {
+            throw new IllegalArgumentException(
+                    "'" + ISubscriberOrderManager.ROOT_ALIAS + "' 是框架保留别名，业务不得注册");
+        }
         String alias = subscriberCode;
         String dependAlias = dependSubscriber == null ? "" : dependSubscriber;
         String eventName = subscriber.subscribedToEventType().getSimpleName();
@@ -186,7 +233,7 @@ public abstract class AbstractEventManager implements IEventManager {
         }
         if (this.orderManager != null) {
             this.orderManager.registerDependency(eventName, alias,
-                    StringUtils.isBlank(dependAlias) ? ISubscriberOrderManager.ROOT_ALIAS : dependAlias);
+                    this.resolveDependAlias(eventName, alias, dependAlias));
         }
     }
 

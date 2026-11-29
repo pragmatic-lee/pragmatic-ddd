@@ -89,6 +89,11 @@ public class CountingEventManager implements IEventManager {
     }
 
     @Override
+    public <T extends IDomainEvent> void registerFanoutRoot(Class<T> eventType) {
+        // 测试夹具不承载分发能力，忽略
+    }
+
+    @Override
     public void shutdown() {
         // 试跑测试不涉及生命周期
     }

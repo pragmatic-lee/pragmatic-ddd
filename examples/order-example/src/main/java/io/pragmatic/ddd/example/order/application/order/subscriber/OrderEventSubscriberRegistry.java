@@ -24,6 +24,8 @@ public class OrderEventSubscriberRegistry {
         evtManager.registerSubscriber("redis-cache", OrderDataSyncEvent.class, orderRedisCacheHandle);
         evtManager.registerSubscriber("reconcile", OrderDataSyncEvent.class,
                 orderReconcileHandle, DeliveryPolicy.DELAYED);
+
+        evtManager.registerFanoutRoot(OrderPaidEvent.class);
         evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, orderPaidSmsNotifyHandle);
         evtManager.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, orderPaidPointsGrantHandle);
     }
