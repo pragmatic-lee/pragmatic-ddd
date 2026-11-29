@@ -31,6 +31,7 @@ class RocketMqGrpcEventManagerTest {
     private static final String DEFAULT_TOPIC = "pdd_ddd_default_topic";
     private static final String EVENT_A_TOPIC = "pdd_ddd_event_a_topic";
     private static final String EVENT_B_TOPIC = "pdd_ddd_event_b_topic";
+    private static final String EVENT_TIMING_TOPIC ="pdd_ddd_event_timing_topic";
 
     private RocketMqGrpcEventManager manager;
 
@@ -55,8 +56,14 @@ class RocketMqGrpcEventManagerTest {
         CountDownLatch latch = new CountDownLatch(2);
 
         manager.start();
-        manager.registerSubscriber("test1", MyDomainEvent.class, s -> latch.countDown());
-        manager.registerSubscriber("test2", MyDomainEvent.class, s -> latch.countDown());
+        manager.registerSubscriber("test1", MyDomainEvent.class, s -> {
+            System.out.println(">>> test1 收到事件 entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        });
+        manager.registerSubscriber("test2", MyDomainEvent.class, s -> {
+            System.out.println(">>> test2 收到事件 entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        });
         manager.publish(MyDomainEvent.buildEvent("abc-" + System.nanoTime(), "abc"));
 
         assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
@@ -82,10 +89,12 @@ class RocketMqGrpcEventManagerTest {
 
         manager.start();
         manager.registerSubscriber("a", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 a 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
             received.add("A:" + s.getName());
             latch.countDown();
         });
         manager.registerSubscriber("b", ShareDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 b 收到 ShareDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
             received.add("B:" + s.getName());
             latch.countDown();
         });
@@ -105,8 +114,14 @@ class RocketMqGrpcEventManagerTest {
         CountDownLatch latch = new CountDownLatch(2);
 
         manager.start();
-        manager.registerSubscriber("shareTest1", ShareDomainEvent.class, s -> latch.countDown());
-        manager.registerSubscriber("shareTest2", ShareDomainEvent.class, s -> latch.countDown());
+        manager.registerSubscriber("shareTest1", ShareDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 shareTest1 收到 ShareDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        });
+        manager.registerSubscriber("shareTest2", ShareDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 shareTest2 收到 ShareDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        });
         manager.publish(ShareDomainEvent.buildEvent("100", "share-" + System.nanoTime()));
 
         assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
@@ -127,10 +142,12 @@ class RocketMqGrpcEventManagerTest {
         IExecuteCondition<ShareDomainEvent> test2Condition =
                 evt -> evt.getName().equals("test2") ? ExecuteStatus.EXECUTE : ExecuteStatus.SKIP;
         manager.registerSubscriber("test1", ShareDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 test1 收到 ShareDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
             executed.add("test1");
             latch.countDown();
         }, test1Condition);
         manager.registerSubscriber("test2", ShareDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 test2 收到 ShareDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
             executed.add("test2");
             latch.countDown();
         }, test2Condition);
@@ -143,18 +160,40 @@ class RocketMqGrpcEventManagerTest {
     }
 
     /**
-     * 延时投递测试，验证 DELAYED 策略订阅者最终收到消息。
+     * 延时投递测试，验证 DELAYED 策略订阅者最终收到消息，且延时消息走独立的延时 topic。
      */
     @Test
     void delayTest() throws InterruptedException {
-        manager = RocketMqTestSupport.create5xManager(CLASSNAME_TOPIC, RocketMqTestSupport.orderManager());
+        manager = RocketMqGrpcEventManager.builder()
+                .config(new RocketMqProperties()
+                        .setProxyAddr(RocketMqTestSupport.proxyAddr())
+                        .setConsumerGroup("pdd-ddd-test-5x-delay"))
+                .topicResolver(RocketMqTestSupport.perSubscriberResolver(
+                        CLASSNAME_TOPIC,
+                        MyDomainEvent.class, EVENT_TIMING_TOPIC,
+                        "sub1", "sub2", "sub3"))
+                .orderManager(RocketMqTestSupport.orderManager())
+                .serializer(new Fastjson2EventSerializer())
+                .build();
         CountDownLatch latch = new CountDownLatch(4);
 
         manager.start();
-        manager.registerSubscriber("sub0", MyDomainEvent.class, s -> latch.countDown());
-        manager.registerSubscriber("sub1", MyDomainEvent.class, s -> latch.countDown(), DELAYED);
-        manager.registerSubscriber("sub2", MyDomainEvent.class, s -> latch.countDown(), DELAYED);
-        manager.registerSubscriber("sub3", MyDomainEvent.class, s -> latch.countDown(), DELAYED);
+        manager.registerSubscriber("sub0", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 sub0 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        });
+        manager.registerSubscriber("sub1", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 sub1(DELAYED) 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        }, DELAYED);
+        manager.registerSubscriber("sub2", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 sub2(DELAYED) 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        }, DELAYED);
+        manager.registerSubscriber("sub3", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 sub3(DELAYED) 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
+            latch.countDown();
+        }, DELAYED);
 
         manager.publish(MyDomainEvent.buildEvent("100", "100-" + System.nanoTime()));
 
@@ -171,12 +210,16 @@ class RocketMqGrpcEventManagerTest {
 
         manager.start();
         manager.registerSubscriber("sub1", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 sub1 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName() + " latch=" + latch.getCount());
             if (latch.getCount() > 0) {
                 latch.countDown();
+                System.out.println(">>> 订阅者 sub1 抛出异常，预期框架重试 name=" + s.getName());
                 throw new RuntimeException("test exception");
             }
         });
-        manager.registerSubscriber("sub2", MyDomainEvent.class, s -> { });
+        manager.registerSubscriber("sub2", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 sub2 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
+        });
 
         manager.publish(MyDomainEvent.buildEvent("100", "100-" + System.nanoTime()));
 
@@ -194,14 +237,17 @@ class RocketMqGrpcEventManagerTest {
 
         manager.start();
         manager.registerSubscriber("r1", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 r1 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
             order.add("r1");
             latch.countDown();
         }, null, "r2");
         manager.registerSubscriber("r2", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 r2 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
             order.add("r2");
             latch.countDown();
         }, null, "r3");
         manager.registerSubscriber("r3", MyDomainEvent.class, s -> {
+            System.out.println(">>> 订阅者 r3 收到 MyDomainEvent entityId=" + s.getEntityId() + " name=" + s.getName());
             order.add("r3");
             latch.countDown();
         });

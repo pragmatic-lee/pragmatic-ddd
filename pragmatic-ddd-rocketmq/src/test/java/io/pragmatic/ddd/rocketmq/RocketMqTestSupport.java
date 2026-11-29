@@ -7,6 +7,7 @@ import io.pragmatic.ddd.event.spi.ISubscriberOrderManager;
 import io.pragmatic.ddd.event.spi.ITopicResolver;
 
 import java.net.Socket;
+import java.util.Arrays;
 
 /**
  * RocketMQ 集成测试支撑类，集中管理地址、可用性探测与 Manager 构建。
@@ -134,6 +135,21 @@ final class RocketMqTestSupport {
                 .globalDefaultTopic(defaultTopic)
                 .subscriberTopic(event, subscriber, topic)
                 .build();
+    }
+
+    /**
+     * 构建同一事件下多个订阅者共享同一 topic 的解析器（模式 C'：延时订阅者单独 topic）。
+     * 未在订阅者列表中登记的同事件订阅者仍落全局默认 topic。
+     */
+    static ITopicResolver perSubscriberResolver(String defaultTopic,
+                                               Class<? extends IDomainEvent> eventType,
+                                               String topic,
+                                               String... subscribers) {
+        ConfigurableTopicResolver.Builder builder =
+                ConfigurableTopicResolver.builder().globalDefaultTopic(defaultTopic);
+        Arrays.stream(subscribers)
+                .forEach(subscriber -> builder.subscriberTopic(eventType.getSimpleName(), subscriber, topic));
+        return builder.build();
     }
 
     /** 探测用默认顺序管理器。 */

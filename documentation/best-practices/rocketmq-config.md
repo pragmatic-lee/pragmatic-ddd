@@ -135,7 +135,7 @@ ConfigurableTopicResolver.builder()
 - 同一事件**允许**同时有分组与精确配置，精确配置胜出（P2 > P3），不算冲突。
 - 匹配键是事件**简单类名**，不同包同名事件会互抢配置；批量分组只能用 Builder 登记（属性配置仅支持 `default` / `event` / `subscriber`）。
 
-**启动期诊断**：`initTopics()` 会打一条「事件 → topic」概览（INFO），并对未显式配置而落到全局默认、以及无可用 topic 的事件点名告警（WARN）——漏配不再静默。
+**启动期诊断**：`initTopics()` 会打一条「事件 → topic」概览（INFO，声明了扇出根的事件带 `[SINGLE_ROOT]` 标记），并打印单根分发拓扑、对空扇出告警；未显式配置而落到全局默认、以及无可用 topic 的事件仍会点名告警（WARN）——漏配不再静默。声明了扇出根的事件还会校验根拓扑与分发 topic，破坏即 fail-fast（见 §4）。诊断仅对 `ConfigurableTopicResolver` 生效，生命周期内只执行一次。
 
 > 所有聚合的事件共用这一个 resolver；新增聚合只需扩展其事件 / 订阅者的 topic 映射，不改基础设施配置。
 
@@ -154,6 +154,22 @@ public class OrderEventSubscriberRegistry {
 ```
 
 事件发到哪个 topic 由应用级 `topicResolver` 决定；订阅登记由各聚合的注册表承担。订阅落地完整说明见 [投影读模型代码落地指南](./projection-design.md)。
+
+### 4.1 单根分发：按需压恒定写路径
+
+聚合若希望某事件的 MQ 写消息条数与订阅者数量无关，可在该事件**第一个订阅者之前**声明扇出根：
+
+```java
+public OrderEventSubscriberRegistry(IEventRegistry evtManager,
+                                    OrderPaidSmsNotifyHandle smsNotify,
+                                    OrderPaidPointsGrantHandle pointsGrant) {
+    evtManager.registerFanoutRoot(OrderPaidEvent.class);
+    evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, smsNotify);
+    evtManager.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, pointsGrant);
+}
+```
+
+声明后 `publish(OrderPaidEvent)` 只发一条 `__dispatch__` 分发消息，由消费端扇出到各订阅者；未声明的事件保持原有"每根订阅者一条消息"的行为。`__dispatch__` / `_root_` 是保留别名，业务不得占用。启动期 `initTopics()` 校验扇出拓扑与分发 topic，失败即 fail-fast。完整机制见 [核心：领域事件 §8](../core/domain-events.md)。
 
 ## 5. 事件管理器注册
 
@@ -186,6 +202,8 @@ topic 由应用级 `ConfigurableTopicResolver` 解析（默认 `data_sync_event`
 - **同一消费组只允许一个 Consumer 订阅全部 topic**：框架按此模型创建消费通道；禁止按 topic 拆分同组 Consumer——Remoting 会因同组重复注册启动失败，gRPC 会造成订阅关系不一致、部分队列无人消费。topic 分流只扩展 `ConfigurableTopicResolver`，不要改消费通道的创建方式。
 - **Producer 生命周期只能一处回收**：自建时由管理器随 `shutdown` 回收，外注入时交 `@Bean(destroyMethod="shutdown")` 并用 `externalProducer` 守卫跳过；不要在业务里再 `producer.shutdown()`。
 - **`ITopicResolver` 必须自备**：starter 不提供该 Bean（领域知识），缺位时 `DddRocketMqAutoConfiguration` 的 `@ConditionalOnBean` 静默跳过，事件总线整块不装配且启动不报错。
+- **`registerFanoutRoot` 必须在首个订阅者之前**：且只作用于声明过的事件；重复调用幂等。这是注册期改写依赖边的要求，事后补声明会抛 `IllegalStateException`。
+- **扇出根的分发 topic 必须可解析**：`initTopics()` 校验根拓扑（恰为 `__dispatch__`）与 `resolveForType` 结果，任一不满足即 fail-fast；无业务后继会输出空扇出告警。
 
 ## 8. 常见反模式
 
@@ -201,6 +219,8 @@ topic 由应用级 `ConfigurableTopicResolver` 解析（默认 `data_sync_event`
 | 按 topic 拆分同消费组的 Consumer | Remoting 同组重复注册启动失败；gRPC 订阅关系不一致、部分队列无人消费 | 每个消费组一个 Consumer 订阅全部 topic（框架默认行为），topic 分流只改 `ConfigurableTopicResolver` |
 | 业务代码里手动 `producer.shutdown()` | 管理器 `externalProducer` 守卫下二次关闭或提前关闭 | Producer 生命周期交 `@Bean(destroyMethod="shutdown")` |
 | 把 `name-server` 写死生产地址 | 环境切换需改代码、易误提交 | 经 `environment.getProperty` 注入，yml 覆盖 |
+| 在第一个订阅者之后才声明扇出根 | 启动期 `IllegalStateException` | `registerFanoutRoot` 放到该事件所有订阅者之前 |
+| 业务订阅者用 `__dispatch__` / `_root_` 作别名 | 与框架分发节点 / 虚拟根冲突，注册即报错 | 保留别名仅供框架内部使用 |
 
 ## 下一步
 

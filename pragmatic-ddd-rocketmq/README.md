@@ -92,12 +92,14 @@ mqadmin updateTopic -n localhost:9876 -t <TOPIC> -c DefaultCluster
 | `pdd_ddd_event_a_topic` | 路由模式 B：按事件类型分 topic（事件 A） | `RocketMqDomainEventManagerTest#route_differentEventsToDifferentTopics`、`RocketMqGrpcEventManagerTest#multiTopicSingleConsumerTest` |
 | `pdd_ddd_event_b_topic` | 路由模式 B：按事件类型分 topic（事件 B） | `RocketMqDomainEventManagerTest#route_differentEventsToDifferentTopics`、`RocketMqGrpcEventManagerTest#multiTopicSingleConsumerTest` |
 | `pdd_ddd_sub_a_topic` | 路由模式 C：按订阅者分 topic（可选） | `RocketMqDomainEventManagerTest` 模式 C 用例 |
+| `pdd_ddd_event_timing_topic` | 延时投递专用 topic（DELAYED 订阅者单独路由） | `RocketMqGrpcEventManagerTest#delayTest` |
 
 一键创建脚本（4.x 本地默认地址）：
 
 ```bash
 for t in pdd_ddd_default_topic pdd_ddd_classname_topic pdd_ddd_smoke_topic \
-         pdd_ddd_single_topic pdd_ddd_event_a_topic pdd_ddd_event_b_topic pdd_ddd_sub_a_topic; do
+         pdd_ddd_single_topic pdd_ddd_event_a_topic pdd_ddd_event_b_topic pdd_ddd_sub_a_topic \
+         pdd_ddd_event_timing_topic; do
   mqadmin updateTopic -n localhost:9876 -t "$t" -c DefaultCluster
 done
 ```

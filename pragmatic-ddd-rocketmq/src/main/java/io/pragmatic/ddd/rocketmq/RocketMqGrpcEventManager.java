@@ -229,6 +229,8 @@ public class RocketMqGrpcEventManager extends AbstractMQEventManager implements 
             log.warn("RocketMqGrpcEventManager already started, ignore");
             return;
         }
+        // 确保消费通道就绪：依据 topicResolver 收集待消费 topic，并触发基类的启动期校验与路由诊断
+        initTopics();
         // 1. Producer 受控 build（未注入时）
         if (this.producer == null) {
             try {

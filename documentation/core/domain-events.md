@@ -26,12 +26,16 @@ AggregateRoot (io.pragmatic.ddd.base)
 
 IEventManager (事件管理器端口)
   ├── extends IEventPublisher   (publish / publishList)
-  ├── extends IEventRegistry    (registerSubscriber × 6 重载)
+  ├── extends IEventRegistry    (registerSubscriber × 6 重载 + registerFanoutRoot)
   └── extends IEventLifecycle   (init / start / shutdown)
         ↑ implements
-  AbstractEventManager (注册骨架 + 条件判定 + 依赖传播)
-        ↑ extends
-  ThreadPoolEventManager (本地线程池实现, 调度器+执行器分离, 失败重试)
+  AbstractEventManager (注册骨架 + 条件判定 + 依赖传播 + 保留别名保护)
+        ├── ↑ extends
+        │     ThreadPoolEventManager (本地线程池实现, 调度器+执行器分离, 失败重试)
+        └── ↑ extends
+              AbstractMQEventManager (MQ 骨架 + Topic 路由 + 单根分发)
+                    ├── RocketMqEventManager (pragmatic-ddd-rocketmq)
+                    └── KafkaEventManager    (pragmatic-ddd-kafka)
 
 订阅者侧：
 ISubscriber (标记接口, subscribedToEventType)
@@ -204,17 +208,19 @@ public class Order extends AggregateRoot<String> {
 | `IEventPublisher` | `publish(T event, String subscriber, boolean onlyThis)` | `onlyThis=true` 时不向后传播依赖订阅者 |
 | `IEventPublisher` | `publishList(List<T> events)` | 批量发布，按顺序逐个 `publish` |
 | `IEventRegistry` | `registerSubscriber(...)` | 6 个重载，组合 `IHandle` / `IExecuteCondition` / `DeliveryPolicy` / `dependSubscriber` |
+| `IEventRegistry` | `registerFanoutRoot(Class<T>)` | 为事件声明单根分发，将 MQ 写路径压缩为恒定 1 条分发消息（仅 MQ 实现生效，见第 8 节） |
 | `IEventLifecycle` | `init()` / `start()` / `shutdown()` | 生命周期钩子，`AbstractEventManager` 默认空实现 |
-| `IEventManager` | `allEvents()` | 返回事件名 → 订阅者别名列表映射 |
+| `IEventManager` | `allEvents()` | 返回事件名 → 订阅者别名列表映射，框架内部节点（如 `__dispatch__`）对外不可见 |
 | `IEventManager` | `findEventDependencies(String)` | 返回某事件的依赖边集合 |
 
-**基类能力**：`AbstractEventManager` 维护 `ConcurrentHashMap<String, Map<String, SubscriberInfo>> subscribers`，实现注册与条件判定。
+**基类能力**：`AbstractEventManager` 维护 `ConcurrentHashMap<String, Map<String, SubscriberInfo>> subscribers`，实现注册与条件判定、保留别名保护与依赖别名解析钩子（`resolveDependAlias`，MQ 实现据此改写为分发节点）。
 
 **关键设计点 / 限制条件**：
 
 - 注册别名（subscriberCode）在同一事件下**不允许重复**，重复注册抛 `IllegalArgumentException("<alias> is duplication")`。
+- **保留别名**：`_root_`（虚拟根）与 `__dispatch__`（单根分发节点）由框架占用，业务注册即抛 `IllegalArgumentException`（含"保留别名"）。本地实现仅保护 `_root_`；`__dispatch__` 的语义只在 MQ 实现中生效（见第 8 节）。
 - 发布以 `event.getClass().getSimpleName()` 作为事件名路由，注册时同样以 `subscribedToEventType().getSimpleName()` 作为 key，**事件类名即路由标识**。
-- `publish(event)` 仅触发"根订阅者"（无前置依赖者），依赖订阅者由传播机制按序触发（见第 5 节）。
+- `publish(event)` 仅触发"根订阅者"（无前置依赖者），依赖订阅者由传播机制按序触发（见第 5 节）；注册了扇出根时根订阅者只剩分发节点。
 
 **代码示例（发布）**：
 
@@ -412,7 +418,7 @@ ThreadPoolEventManager manager = new ThreadPoolEventManager(config, new Subscrib
 - **批量分组与精确配置是分层覆盖**：同一事件可同时出现在分组与精确配置中，精确配置胜出（P2 > P3），不视为冲突。
 - **同一事件不允许登记到两个不同 topic 的分组**：`eventTopics` 冲突时构建即抛 `IllegalStateException`；同 topic 重复登记幂等。
 - **批量分组只能用 Builder 登记**：`fromSource` 仅支持 `default` / `event` / `subscriber` 三类属性键。
-- **启动期诊断**：`AbstractMQEventManager#initTopics()` 会打印「事件 → topic」概览（INFO），并对未显式配置而落到全局默认、以及解析为 `null`（发布必失败）的已注册事件点名告警（WARN）。
+- **启动期诊断**：`AbstractMQEventManager#initTopics()` 会打印「事件 → topic」概览（INFO，扇出根事件带 `[SINGLE_ROOT]` 标记）、单根分发拓扑与空扇出告警，并对未显式配置而落到全局默认、以及解析为 `null`（发布必失败）的已注册事件点名告警（WARN）。诊断仅对 `ConfigurableTopicResolver` 生效，生命周期内只执行一次；注册了扇出根的事件还会校验根拓扑与分发 topic（见第 8 节）。
 - 与第 3 节事件路由一致，不同包的**同名事件会命中同一份 topic 配置**，事件简单类名必须唯一。
 
 **代码示例（批量登记）**：
@@ -430,6 +436,55 @@ ConfigurableTopicResolver.builder()
         .build();
 ```
 
+### 8. 单根分发（扇出根）：恒定 MQ 写路径
+
+**核心定位**：`IEventRegistry.registerFanoutRoot(Class<T> eventType)` 为指定事件声明"单根分发"。声明后该事件的写路径**只发 1 条分发消息**（与订阅者数量无关），由消费侧扇出到各真实订阅者；未声明的事件行为与声明前完全一致。该能力用于避免一个事件挂 N 个平级订阅者时发布端发 N 条消息。
+
+**注册期机制**：框架建立一个内部节点 `__dispatch__`（空处理器，`DeliveryPolicy.IMMEDIATE`，挂虚拟根 `_root_`），并把该事件下所有"无真依赖"的订阅者前置关系改挂到 `__dispatch__` 下：
+
+```text
+未声明扇出根（每个根订阅者一条消息）：
+_root_ ─┬─ A
+        ├─ B               publish 发 3 条消息（A / B / D 各一条）
+        └─ D
+
+声明 registerFanoutRoot 后（恒定一条分发消息）：
+_root_ → __dispatch__ ─┬─ A
+                       ├─ B     publish 发 1 条 __dispatch__ 消息
+                       └─ D     消费端收到后扇出到 A / B / D
+```
+
+**运行期机制**：`publish(event)` 只向 `__dispatch__` 发一条消息；消费端收到后从 `findRootSubscribers(event)` 取 `__dispatch__` 的直接后继逐条 `publish(event, alias, false)`，各后继再按原有依赖链传播。依赖订阅者之间声明的真依赖（如 `D → B → A`）保持原样，不会被改写。
+
+| 环节 | 行为 |
+|------|------|
+| 注册期 | `__dispatch__` 建节点挂 `_root_`；空白或显式 `_root_` 的依赖改挂 `__dispatch__`；真依赖保留 |
+| 发布期 | `buildSubscribeDataList` 只剩 `__dispatch__` 一个根订阅者，发 1 条消息 |
+| 消费期 | 命中 `__dispatch__` 别名 → 扇出到其直接后继；普通别名仍走原有传播链 |
+| 兼容 | 未注册扇出根的实例收到 `__dispatch__` 消息时，扇出到本实例现有的根订阅者（灰度期混合部署可用） |
+| 可观测 | `allEvents()` 隐藏 `__dispatch__`；启动日志打印拓扑，扇出根事件在 topic 概览中标记 `[SINGLE_ROOT]` |
+
+**关键设计点 / 限制条件**：
+
+> ⚠️ **重要约束**：`registerFanoutRoot` **必须在该事件的第一个订阅者注册之前调用**，否则抛 `IllegalStateException("registerFanoutRoot 必须在该事件的第一个订阅者之前调用: ...")`；重复调用幂等。原因：依赖改写发生在注册期，事后补注册无法把已登记的边搬移。
+
+> ⚠️ **重要约束**：`__dispatch__` 与 `_root_` 都是框架保留别名，业务调用 `registerSubscriber` 使用即抛 `IllegalArgumentException`。`IExecuteCondition` 的两重判定与订阅者各自的 `DeliveryPolicy` 在扇出后逐订阅者照常生效——条件为 `SKIP` 的订阅者不会被投递，`DELAYED` 的订阅者扇出后仍为 `DELAYED`。
+
+> ⚠️ **重要约束**：仅 MQ 实现（`AbstractMQEventManager` 子类，如 `RocketMqEventManager` / `KafkaEventManager`）真实生效；本地 `ThreadPoolEventManager` 的实现是 no-op 并输出 WARN，发布行为不变。`AbstractMQEventManager#initTopics()` 启动期校验注册了扇出根的事件：根订阅者必须恰为 `__dispatch__`，且分发 topic（`resolveForType`）必须可解析，否则抛 `IllegalStateException` fail-fast。若扇出根无任何业务后继，启动期输出空扇出告警（每次发布仍会白发一条消息）。
+
+**代码示例**：
+
+```java
+// 单根分发必须对同一事件在第一个订阅者之前声明
+registry.registerFanoutRoot(OrderPaidEvent.class);
+registry.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, smsNotifyHandle);
+registry.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, pointsGrantHandle);
+
+// 不声明扇出根：两个订阅者各发一条消息（默认行为，代码无需改动）
+registry.registerSubscriber("es", OrderDataSyncEvent.class, esProjectionHandle);
+registry.registerSubscriber("redis-cache", OrderDataSyncEvent.class, redisCacheHandle);
+```
+
 ## 关键机制与避坑指南
 
 **发布双条件判定**：每次 `publish` 对订阅者执行两道判定，任一为 `SKIP` 即跳过：
@@ -439,6 +494,10 @@ ConfigurableTopicResolver.builder()
 > ⚠️ **重要约束**：条件判定（`status` / `switchStatus`）抛任何异常都被捕获并视为 `SKIP`，不会向上传播。因此条件逻辑中的 bug 不会中断发布，但会导致订阅者静默不执行，排查时需检查条件实现。
 
 **事件路由基于类名**：`publish` 与 `registerSubscriber` 均以 `getSimpleName()` 作 key。若两个不同事件的简单类名相同（如不同包下同名类），会路由到同一订阅者集合，造成串事件。
+
+**单根分发的写/读两条路径**：注册扇出根后，`publish` 不再直接投递到各业务订阅者，而是只发一条 `__dispatch__` 消息；业务订阅者由消费端扇出触发。因此排查"发布后没人消费"要同时看两段：发布端是否成功发出分发消息，消费端 `__dispatch__` 是否解析到有效后继（启动日志的拓扑与空扇出告警可直接定位）。
+
+> ⚠️ **重要约束**：`registerFanoutRoot` 只对 MQ 实现生效；同一套注册表若切到本地 `ThreadPoolEventManager`，该调用退化为 no-op + WARN，事件仍投递给每个订阅者。不要把"恒定一条写消息"当作本地实现的保证。
 
 > ⚠️ **重要约束**：必须调用 `clearWorkUnitState()`。聚合根的事件在工作单元内累积，若不清理，`getDomainEvents()` 会持续返回历史事件，重复 `publish` 导致同一事件被多次处理。清理时机由应用层在事件分发完成后负责。
 
@@ -474,8 +533,8 @@ PragmaticException (基类)
 |------|----------|------|
 | `PublishEventException` | 发布过程失败（如订阅者处理抛错且未被 Task 内部吞掉的场景） | `(String, Throwable)` |
 | `RegisterDomainEventException` | 注册阶段失败 | `(String)` / `(String, Throwable)` |
-| `IllegalArgumentException` | 同事件重复注册别名 | `"<alias> is duplication"` |
-| `IllegalStateException` | 注册产生循环依赖 | `"Cyclic dependency detected: ..."` |
+| `IllegalArgumentException` | 同事件重复注册别名；业务使用保留别名 `_root_` / `__dispatch__` | `"<alias> is duplication"` / `"'<alias>' 是框架保留别名，业务不得注册"` |
+| `IllegalStateException` | 注册产生循环依赖；扇出根在首个订阅者之后注册；依赖 `__dispatch__` 但未注册扇出根；启动期扇出拓扑被破坏或分发 topic 无法解析 | `"Cyclic dependency detected: ..."` / `"registerFanoutRoot 必须在该事件的第一个订阅者之前调用: ..."` / 拓扑与 topic 相关消息 |
 | `OperationException` | 未 recordOperation 却调用无参 collectEvent（启用 operation 体系时） | 内部消息 |
 
 **最佳捕获实践**：
@@ -492,10 +551,12 @@ PragmaticException (基类)
 | `BaseDataSyncEvent` | 继承并实现 `upsert` / `purge` 工厂 | 只带聚合标识；动作字段不可改名；`PURGE` 仅由持久化钩子产生 |
 | `AggregateRoot.collectEvent` | 业务方法内 `recordOperation` 后调用 | 启用 operation 体系时必带操作，否则抛 `OperationException` |
 | `TriggeredEvents` | 经聚合根 `getDomainEvents()` 读取 | 非线程安全；延迟事件仅物化一次 |
-| `IEventManager.registerSubscriber` | 6 重载组合条件/依赖/策略 | 同事件别名不可重复；类名即路由 key |
+| `IEventManager.registerSubscriber` | 6 重载组合条件/依赖/策略 | 同事件别名不可重复；类名即路由 key；保留别名禁用 |
+| `IEventRegistry.registerFanoutRoot` | 在首个订阅者之前对目标事件调用 | 仅 MQ 实现生效；本地 no-op + WARN；重复调用幂等 |
+| `AbstractMQEventManager` | MQ 事件管理器基类，承载扇出根与 Topic 路由 | 启动期校验扇出拓扑与分发 topic，失败即 fail-fast |
 | `ConfigurableTopicResolver` | `builder()` 配默认 / 精确 / 批量 / 订阅者四级 | 简单名即 key；同一事件不可进两个不同 topic 的分组 |
-| `SubscriberOrderManager` | 注册时声明 `dependSubscriber` | 循环依赖注册即抛 `IllegalStateException` |
-| `ThreadPoolEventManager` | 配 `LocalEventManagerConfig` 构造 | 满队列 CallerRuns 背压；失败重试耗尽仅日志 |
+| `SubscriberOrderManager` | 注册时声明 `dependSubscriber` | 循环依赖注册即抛 `IllegalStateException`；扇出根下无真依赖者改挂 `__dispatch__` |
+| `ThreadPoolEventManager` | 配 `LocalEventManagerConfig` 构造 | 满队列 CallerRuns 背压；失败重试耗尽仅日志；不支持扇出根 |
 | `clearWorkUnitState()` | 应用层分发完成后调用 | 不调用会重复发布历史事件 |
 
 ## 命名规范速查
@@ -512,5 +573,6 @@ PragmaticException (基类)
 | 订阅者别名（alias） | `kebab-case`：`{上下文}-{动作}-on-{触发事件}`，同一事件下唯一 | `inventory-deduction-on-order-paid` |
 | 别名常量 | 大写 + 下划线，集中放 `EventSubscriberAliases` | `INVENTORY_DEDUCTION_ON_ORDER_PAID` |
 | 外部依赖接口 | `I{目标系统}ClientDependency`（继承 `IDependency`，标 `@ExternalDependency`） | `IInventoryClientDependency` |
+| 框架保留别名 | 禁止作为业务订阅者别名：`_root_`（虚拟根）、`__dispatch__`（扇出根分发节点） | — |
 
-> ⚠️ **重要约束**：事件类名（简单名）直接作为路由 key，因此不同事件**不允许简单类名相同**（即使包不同也会串事件）；订阅者别名在同一事件下**不允许重复**，重复注册抛 `IllegalArgumentException("<alias> is duplication")`。
+> ⚠️ **重要约束**：事件类名（简单名）直接作为路由 key，因此不同事件**不允许简单类名相同**（即使包不同也会串事件）；订阅者别名在同一事件下**不允许重复**，重复注册抛 `IllegalArgumentException("<alias> is duplication")`；保留别名 `_root_` / `__dispatch__` 禁止业务注册。

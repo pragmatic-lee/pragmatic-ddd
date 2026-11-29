@@ -127,7 +127,7 @@ public class OrderEventTopicConfig {
 
 路由优先级（高 → 低）：订阅者级（`subscriberTopic`）→ 事件级（`eventTopic`）→ 批量分组（`eventTopics`）→ 全局默认（`globalDefaultTopic`）。完整约束与冲突规则见 [RocketMQ 配置设计原则 §3](./rocketmq-config.md)。
 
-> 按事件 / 订阅者分流的细节与 RocketMQ 一致；所有聚合的事件共用这一个 resolver。启动期 `initTopics()` 会打印事件 → topic 概览，并点名未配置而落默认的事件与无可用 topic 的事件。
+> 按事件 / 订阅者分流的细节与 RocketMQ 一致；所有聚合的事件共用这一个 resolver。启动期 `initTopics()` 会打印事件 → topic 概览（声明扇出根的事件带 `[SINGLE_ROOT]` 标记）、扇出拓扑与空扇出告警，并点名未配置而落默认的事件与无可用 topic 的事件。`KafkaEventManager` 继承 core 的 `AbstractMQEventManager`，单根分发能力与校验和 RocketMQ 一致。
 
 ## 4. 聚合侧接入：只注册订阅
 
@@ -144,6 +144,8 @@ public class OrderEventSubscriberRegistry {
 ```
 
 事件发到哪个 topic 由应用级 `topicResolver` 决定；订阅登记由各聚合的注册表承担。订阅落地完整说明见 [投影读模型代码落地指南](./projection-design.md)。
+
+如需把某事件的 MQ 写消息条数压成恒定 1 条，可在该事件第一个订阅者之前调 `registerFanoutRoot(事件类)`；`KafkaEventManager` 与 RocketMQ 实现共用 core 的单根分发机制（内部节点 `__dispatch__`、启动期拓扑与分发 topic 校验、本地管理器 no-op 降级）。完整规则见 [核心：领域事件 §8](../core/domain-events.md) 与 [事件订阅者落地模式 §4.5](./event-subscriber-pattern.md)。
 
 ## 5. 事件管理器注册
 
@@ -193,6 +195,7 @@ topic 由应用级 `ConfigurableTopicResolver` 解析（默认 `data_sync_event`
 - **`KafkaConfig` 与 `RocketMQConfig` 互斥**：靠 `@ConditionalOnProperty(name = "pragmatic-ddd.event.bus", ...)` 切换；两配置同时生效会装配出两个 `IEventManager` Bean，事件发向两处、消费错乱。
 - **`enable.auto.commit` 由框架强制 `false`**：位移由消费成功后的分区级 `commitSync` 提交，禁止在配置里覆盖为 true（会破坏重试 / 死信的 at-least-once 语义）。
 - **DLQ / 重试 topic 由框架按后缀自动建逻辑 topic**：仅需配置 `dlq-suffix` / `retry-topic-suffix` / `delay-topic-suffix`，无需手动建 topic（但 Kafka broker 端应允许自动创建，或提前建好这些 topic）。
+- **`registerFanoutRoot` 必须在首个订阅者之前**：且仅对声明过的事件生效，重复调用幂等；启动期校验扇出拓扑与分发 topic，破坏即 fail-fast。
 
 ## 8. 常见反模式
 

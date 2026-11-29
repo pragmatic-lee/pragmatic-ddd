@@ -15,7 +15,7 @@
 | `RocketMqEventManager` | Remoting（rocketmq-client） | RocketMQ 4.x / 5.x | 兼容性好，社区成熟 |
 | `RocketMqGrpcEventManager` | gRPC（rocketmq-client-java） | RocketMQ 5.x + gRPC Proxy | 弹性伸缩更好，5.x 推荐 |
 
-两者均实现 core 的 `IEventManager`，构造与使用方式一致，可无缝替换。
+两者均继承 core 的 `AbstractMQEventManager`（进而实现 `IEventManager`），构造与使用方式一致，可无缝替换。单根分发（`registerFanoutRoot`）、topic 路由与启动期诊断均由该基类提供；启动期校验在 `initTopics()` 中执行，Remoting 实现由 `start()` 调用它。
 
 **它解决的典型场景问题**：
 
@@ -48,7 +48,7 @@ pragmatic-ddd-rocketmq
 | 术语 | 来源 | 含义 |
 |------|------|------|
 | `IDomainEvent` | core | 领域事件接口；发布的事件需实现它，提供 `entityId` 等标识 |
-| `IEventManager` | core | 事件管理器端口；`publish` 发布、`registerSubscriber` 注册订阅者 |
+| `IEventManager` | core | 事件管理器端口；`publish` 发布、`registerSubscriber` 注册订阅者、`registerFanoutRoot` 声明单根分发 |
 | `ITopicResolver` | core | 把事件类型解析为 RocketMQ topic 的组件；**两个管理器构造时必填** |
 | `DeliveryPolicy` | core | 投递策略枚举，`DELAYED` 表示延迟投递 |
 | `IEventSerializer` | core | 事件序列化器；缺省使用 `Fastjson2EventSerializer` |
@@ -166,7 +166,7 @@ eventManager.shutdown();
 
 ### 2.4 订阅者注册
 
-订阅者注册方式与 core 本地管理器一致（基于 `AbstractMQEventManager`）。消费通道按**消费组唯一实例**创建：一个消费组只建一个 Consumer，并在其上订阅 `ITopicResolver.getAllTopics()` 返回的全部 topic；同一消费组的多实例之间订阅集合一致。
+订阅者注册方式与 core 本地管理器一致（注册骨架来自 `AbstractEventManager`，MQ 侧由 `AbstractMQEventManager` 扩展）。消费通道按**消费组唯一实例**创建：一个消费组只建一个 Consumer，并在其上订阅 `ITopicResolver.getAllTopics()` 返回的全部 topic；同一消费组的多实例之间订阅集合一致。
 
 ```java
 // 基本注册
@@ -189,6 +189,20 @@ eventManager.registerSubscriber("update-read-model", OrderCancelledEvent.class,
         new DefaultExecuteCondition<>(),
         "notify-customer");
 ```
+
+如需把某事件的写路径压成恒定一条 MQ 消息，在**第一个订阅者之前**声明扇出根：
+
+```java
+// 必须早于该事件的第一个 registerSubscriber，重复调用幂等
+eventManager.registerFanoutRoot(OrderCancelledEvent.class);
+
+eventManager.registerSubscriber("notify-customer", OrderCancelledEvent.class,
+        event -> sendNotification(event.getEntityId()));
+eventManager.registerSubscriber("refund", OrderCancelledEvent.class,
+        event -> doRefund(event.getEntityId()));
+```
+
+> `_root_`（虚拟根）与 `__dispatch__`（分发节点）是框架保留别名，业务 `registerSubscriber` 不得使用，否则抛 `IllegalArgumentException`。完整机制见 [核心：领域事件 §8](../core/domain-events.md)。
 
 ### 2.5 端到端示例
 
@@ -227,6 +241,13 @@ Runtime.getRuntime().addShutdownHook(new Thread(eventManager::shutdown));
 
 注册时通过 `registerSubscriber(..., dependsOn)` 声明依赖（见 2.4）；`SubscriberOrderManager` 在注册期即检测环依赖，成环则抛 `IllegalStateException`。
 
+同一个事件有两种拓扑模式，由是否调用 `registerFanoutRoot` 决定：
+
+| 模式 | 根订阅者 | 一次 `publish` 发出的 MQ 消息数 | 依赖顺序语义 |
+| --- | --- | --- | --- |
+| 默认（未声明扇出根） | 各业务订阅者 | 根订阅者个数（N 条） | 与下文一致 |
+| 单根分发（已声明扇出根） | 仅 `__dispatch__` | 恒定 1 条分发消息 | 消费侧扇出后仍按原依赖链推进 |
+
 #### 能力示意
 
 **并行（同层多根，互不依赖，并发消费）**：`OrderCancelledEvent` 挂在 `_root_` 下的两个订阅者，各自独立 topic，消息同时发出、并行执行。
@@ -246,6 +267,24 @@ _root_ ─┤ notify-customer │  (topic: OrderCancelledEvent, 独立消息)
 _root_ → notify-customer ──(完成后发新消息)──▶ update-read-model
         (先执行)                               (后执行)
 ```
+
+#### 单根分发模式下的拓扑
+
+调用 `registerFanoutRoot(OrderCancelledEvent.class)` 后，框架插入内部节点 `__dispatch__` 并把它设为该事件唯一根订阅者；原挂在 `_root_` 下、无真依赖的订阅者改挂到它下面（声明了 `dependsOn` 的真实依赖链保持原样）：
+
+```text
+默认：
+_root_ ─┬─ notify-customer    → publish 发 2 条消息
+        └─ refund
+
+声明 registerFanoutRoot 后：
+_root_ → __dispatch__ ─┬─ notify-customer   → publish 只发 1 条 __dispatch__ 消息
+                       └─ refund            消费侧收到后扇出到两个订阅者
+```
+
+`publish` 发出的这条分发消息携带内部别名 `__dispatch__`；消费侧解析到该别名后，从 `findRootSubscribers` 取 `__dispatch__` 的直接后继逐条 `publish`，后续传播与默认模式完全一致（包括条件过滤、`DeliveryPolicy` 与依赖链）。未注册扇出根的实例收到 `__dispatch__` 消息时会扇出到自身现有根订阅者，因此灰度期混合部署可以过渡。
+
+> ⚠️ **重要约束**：`registerFanoutRoot` 必须在目标事件的第一个 `registerSubscriber` 之前调用，否则注册期抛 `IllegalStateException`；重复调用幂等。`__dispatch__` 由框架内部持有，`allEvents()` 对外不可见，业务不得注册该别名。
 
 #### 顺序链如何在 MQ 上串联
 
@@ -285,6 +324,16 @@ _root_ → notify-customer ──(完成后发新消息)──▶ update-read-mo
 > - **订阅逻辑必须幂等**：同一事件可能因重试、重投被多次执行，非幂等操作（如重复扣款）需用业务键去重。
 > - **禁止依赖成环**：注册期 `SubscriberOrderManager` 会检测环依赖，成环立即抛 `IllegalStateException`（fail-fast），须在开发期修正依赖声明。
 
+### 3.7 单根分发的注册期与启动期约束
+
+> ⚠️ **重要约束**：`registerFanoutRoot` 必须在目标事件的第一个 `registerSubscriber` 之前调用，否则抛 `IllegalStateException("registerFanoutRoot 必须在该事件的第一个订阅者之前调用: ...")`。技术原因：依赖改写发生在注册期，事后补注册无法重排已登记的边；重复调用幂等。
+
+> ⚠️ **重要约束**：`_root_` 与 `__dispatch__` 为框架保留别名，业务 `registerSubscriber` 使用即抛 `IllegalArgumentException`。`__dispatch__` 由框架作为内部分发节点持有，`allEvents()` 不对外暴露，排查时以启动日志的拓扑与 `[SINGLE_ROOT]` 标记为准。
+
+> ⚠️ **重要约束**：扇出根事件在 `AbstractMQEventManager#initTopics()` 中校验根拓扑（必须恰为 `__dispatch__`）与分发 topic（`resolveForType` 必须非空），任一不满足即 fail-fast；无业务后继时输出空扇出告警（每次发布仍会白发一条消息）。Remoting 实现由 `start()` 调用 `initTopics()`；未声明扇出根的事件不参与校验。
+
+> 扇出只改变"由谁发第一条消息"，不改变订阅者语义：`IExecuteCondition` 的两重判定与各自的 `DeliveryPolicy` 在扇出后逐订阅者照常生效。
+
 ## 4. 异常与错误处理体系
 
 本模块复用 core 的事件异常类型，不做独立异常体系：
@@ -295,6 +344,9 @@ _root_ → notify-customer ──(完成后发新消息)──▶ update-read-mo
 | 初始化 Consumer | `subscribe` 失败 | `RegisterDomainEventException(topic, cause)` |
 | 发送 | Producer 发送失败 | `PublishEventException(entityId, cause)`；同时 `metrics.recordPublish(..., false, ...)` |
 | 启动 Producer/Consumer | `start()` 失败 | `RegisterDomainEventException`（Remoting）/ `RuntimeException`（gRPC） |
+| 启动校验扇出根 | 根拓扑被破坏或分发 topic 无法解析 | `IllegalStateException`（`initTopics()`，Remoting 由 `start()` 触发） |
+| 注册订阅者 | 扇出根在首个订阅者之后声明 / 依赖 `__dispatch__` 但未声明扇出根 | `IllegalStateException`（fail-fast） |
+| 注册订阅者 | 业务别名使用 `_root_` / `__dispatch__` | `IllegalArgumentException`（框架保留别名） |
 | 消费 | 单条失败返回 `RECONSUME_LATER` / `FAILURE` | 框架重试；耗尽后 `handleDeadLetter` 投死信，`metrics.recordDlq(...)` |
 
 最佳实践：发布失败会向上抛 `PublishEventException`，业务代码应捕获并处理（或交由 Outbox 兜底，见第 5 节）；消费失败由框架自动重试，订阅逻辑需保证幂等（同一事件可能重复投递）。
@@ -368,4 +420,7 @@ public class MyEventMetrics implements IEventMetrics {
 | 消费通道 | 每个消费组一个 Consumer，订阅全部 topic | 同组订阅集合必须一致，禁止按 topic 拆分同组 Consumer |
 | 死信 topic | 代码格式 `topic%DLQ%` | 非 `%DLQ%{consumerGroup}` |
 | 延迟消息 | `DELAYED` + `defaultDelayLevel` | Remoting 用级别，gRPC 映射为绝对时间戳（18 级 1s~2h） |
+| 订阅者顺序 | `ISubscriberOrderManager` 依赖边图 | 同层并行、跨层顺序；成环注册即抛 `IllegalStateException` |
+| 单根分发 | `registerFanoutRoot(事件类)` | 写在首个订阅者之前；写路径恒定 1 条消息；仅 `__dispatch__` 为根 |
+| 保留别名 | `_root_` / `__dispatch__` | 框架内部使用，业务注册即抛 `IllegalArgumentException` |
 | 可靠投递 | `OutboxRelay` + `outboxStore` | 解决发送失败丢事件；订阅逻辑需幂等 |

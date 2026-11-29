@@ -44,7 +44,9 @@ import java.util.function.Supplier;
         after = DddTransactionAutoConfiguration.class,
         afterName = {
                 "io.pragmatic.ddd.springboot.kafka.DddKafkaAutoConfiguration",
-                "io.pragmatic.ddd.springboot.rocketmq.DddRocketMqAutoConfiguration"
+                "io.pragmatic.ddd.springboot.rocketmq.DddRocketMqCommonAutoConfiguration",
+                "io.pragmatic.ddd.springboot.rocketmq.DddRocketMqAutoConfiguration",
+                "io.pragmatic.ddd.springboot.rocketmq.DddRocketMqGrpcAutoConfiguration"
         })
 @ConditionalOnClass({MybatisOutboxStore.class, SqlSessionTemplate.class})
 @ConditionalOnBean({SqlSessionTemplate.class, TransactionOperations.class, IEventSerializer.class, IEventManager.class})

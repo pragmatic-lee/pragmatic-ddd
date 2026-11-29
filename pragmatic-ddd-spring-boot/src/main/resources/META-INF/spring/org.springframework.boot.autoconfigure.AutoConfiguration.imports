@@ -1,7 +1,9 @@
 io.pragmatic.ddd.springboot.configuration.DddConfigurationAutoConfiguration
 io.pragmatic.ddd.springboot.mybatis.DddMybatisTypeHandlerAutoConfiguration
 io.pragmatic.ddd.springboot.transaction.DddTransactionAutoConfiguration
+io.pragmatic.ddd.springboot.rocketmq.DddRocketMqCommonAutoConfiguration
 io.pragmatic.ddd.springboot.rocketmq.DddRocketMqAutoConfiguration
+io.pragmatic.ddd.springboot.rocketmq.DddRocketMqGrpcAutoConfiguration
 io.pragmatic.ddd.springboot.kafka.DddKafkaAutoConfiguration
 io.pragmatic.ddd.springboot.outbox.DddOutboxAutoConfiguration
 io.pragmatic.ddd.springboot.id.DddIdGeneratorAutoConfiguration

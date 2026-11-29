@@ -21,7 +21,7 @@
 IDomainService (io.pragmatic.ddd.service)          标记接口，category() 读 @DomainService
   └── IEventSubscriberService<T> (service)         extends IDomainService, IHandle<T>
 IHandle<T extends IDomainEvent> (event.spi)        void handleEvent(T)
-IEventRegistry (event.spi)                         registerSubscriber(...) × 6 重载
+IEventRegistry (event.spi)                         registerSubscriber(...) × 6 重载 + registerFanoutRoot(...)
   └── IEventManager extends IEventPublisher, IEventRegistry, IEventLifecycle
 ```
 
@@ -362,6 +362,8 @@ public class OrderEventSubscriberRegistry {
 
         evtManager.registerSubscriber("es", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
         evtManager.registerSubscriber("redis-cache", OrderDataSyncEvent.class, orderRedisCacheHandle);
+
+        evtManager.registerFanoutRoot(OrderPaidEvent.class);   // 必须早于该事件的第一个订阅者
         evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, orderPaidSmsNotifyHandle);
         evtManager.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, orderPaidPointsGrantHandle);
     }
@@ -389,6 +391,37 @@ public final class EventSubscriberAliases {
 - **在 `@Configuration` 构造期注册**：Spring 先构造配置类 Bean，再由 `ApplicationRunner` 调 `eventManager.start()`（RocketMQ 场景），注册天然早于消费启动。
 - **一个聚合一张注册表**：不建全局注册表，也不按业务动作拆多张。
 - 需要顺序保证时用 `dependSubscriber` 重载；需要按内容过滤时用 `IExecuteCondition` 重载（见 §5）。
+- 若某事件订阅者多、发布端 MQ 写消息条数需要恒定，用 `registerFanoutRoot(事件类)` 并把调用放在该事件所有 `registerSubscriber` 之前（见 §4.5）。
+
+### 4.5 单根分发（扇出根）：把 N 条写消息压成 1 条
+
+**什么时候用**：同一事件挂了多个**平级**订阅者（如 `OrderPaidEvent` 同时触发短信、积分、广播），且希望发布端只写一条 MQ 消息——例如写路径受 outbox / 发送成本约束，或对"一次事件 = 一条消息"有可观测性要求。
+
+**怎么写**（继续用 `Order` 示例，规则对任意聚合通用）：
+
+```java
+// ✅ 推荐：同一事件内，registerFanoutRoot 放在第一个 registerSubscriber 之前
+evtManager.registerFanoutRoot(OrderPaidEvent.class);
+evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, smsNotifyHandle);
+evtManager.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, pointsGrantHandle);
+
+// ❌ 反模式：先注册订阅者再声明扇出根 —— 启动期直接抛 IllegalStateException
+evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, smsNotifyHandle);
+evtManager.registerFanoutRoot(OrderPaidEvent.class);
+```
+
+**注册后的拓扑**：框架插入一个内部节点 `__dispatch__`，把它作为该事件唯一根订阅者；无真依赖的业务订阅者挂到它下面，发布端只写一条分发消息，消费端再扇出到各订阅者。声明了 `dependSubscriber` 的真依赖链保持原样。
+
+| 规则 | 说明 |
+| --- | --- |
+| 位置 | `registerFanoutRoot` 必须早于该事件的第一个 `registerSubscriber`；重复调用幂等 |
+| 粒度 | 按事件声明，不影响同一注册表里的其它事件（如 `OrderDataSyncEvent` 仍按原样各发各的） |
+| 顺序 / 条件 | 依赖链、`IExecuteCondition`、`DeliveryPolicy` 在扇出后逐订阅者照常生效 |
+| 实现边界 | 仅 MQ 事件管理器（`RocketMqEventManager` / `KafkaEventManager`）生效；本地 `ThreadPoolEventManager` 为 no-op + WARN |
+| 保留别名 | `_root_` 与 `__dispatch__` 为框架保留别名，业务注册即抛 `IllegalArgumentException` |
+| 启动校验 | `initTopics()`（由 `start()` 触发）校验扇出根拓扑与分发 topic，破坏即 fail-fast；无业务后继会输出空扇出告警 |
+
+> ⚠️ **重要约束**：不要给 `__dispatch__` 手写 `registerSubscriber`，也不要把业务订阅者命名为 `_root_` / `__dispatch__`——两者都是框架保留别名。启动日志会打印事件 → topic 概览（扇出根事件带 `[SINGLE_ROOT]` 标记）与扇出拓扑，可用它核对实际生效的分发结构。
 
 ## 5. 关键机制与避坑
 
@@ -453,6 +486,14 @@ public final class EventSubscriberAliases {
 >
 > 例外：业务上「无需处理」的判断（手机号为空、积分为 0）用 `if` 短路 `return`，这是**正常的空值处理**，不是吞异常。读模型型订阅者是唯一例外：聚合查不到时必须转 `源.purge(id)`，不能静默返回。
 
+### 5.11 单根分发的三个硬约束
+
+> ⚠️ **重要约束**：`registerFanoutRoot` 必须在目标事件的**第一个订阅者之前**调用，否则注册即抛 `IllegalStateException`。技术原因：依赖改写发生在注册期，事后补注册无法重排已登记的边。同一注册表里只影响声明过的事件，其它事件保持原样。
+
+> ⚠️ **重要约束**：`_root_` 与 `__dispatch__` 是框架保留别名，业务注册即抛 `IllegalArgumentException`。`__dispatch__` 由框架作为内部分发节点持有，`allEvents()` 对外不可见；本地管理器只保留 `_root_`，`registerFanoutRoot` 在本地为 no-op + WARN，因此**不要在本地管理器上验证扇出行为**。
+
+> ⚠️ **重要约束**：MQ 管理器在 `start()` 时校验扇出拓扑（根必须恰为 `__dispatch__`）与分发 topic（`resolveForType` 必须非空），任一不满足即 fail-fast。若声明了扇出根却没有业务订阅者，启动期会输出空扇出告警——这种配置下每次发布仍会白发一条消息，应在注册表中删除该声明或补回订阅者。
+
 ## 6. 常见反模式
 
 | 反模式 | 问题 | 正确做法 |
@@ -474,6 +515,10 @@ public final class EventSubscriberAliases {
 | 在 `handleEvent` 内同步编排多个聚合的写操作 | 跨聚合事务、锁竞争 | 写编排放应用服务；订阅者只做自己那一个动作 |
 | `IHandle` 实现类放进 `application/{agg}/subscriber/` | 目录名即语义失效；实现与绑定混放，按类型定位不到 | 实现留 `application/{agg}/service/`，`subscriber/` 只放 `{聚合}EventSubscriberRegistry` |
 | 把其它聚合的事件或实现登记进本聚合注册表 | 注册表退化成跨聚合总线，聚合边界失效 | 注册表只登记本聚合 `domain/{agg}/event/` 的事件与本聚合 `service/` 的实现 |
+| 在第一个订阅者之后才调 `registerFanoutRoot` | 启动即 `IllegalStateException`，依赖边无法重排 | 把调用放在该事件所有 `registerSubscriber` 之前 |
+| 业务订阅者用 `_root_` / `__dispatch__` 作别名 | 与框架保留别名冲突，注册即抛 `IllegalArgumentException` | 用 kebab-case 业务语义别名 |
+| 给无订阅者的事件声明扇出根 | 每次发布白发一条分发消息，启动期空扇出告警 | 补回业务订阅者，或删除该 `registerFanoutRoot` 声明 |
+| 在本地管理器上验证扇出根行为 | 本地实现为 no-op + WARN，结论与 MQ 环境不符 | 用 MQ 实现验证；本地仅验证订阅注册与业务逻辑 |
 
 ## 7. 下一步
 
@@ -483,4 +528,4 @@ public final class EventSubscriberAliases {
 - [事件管理器装配与选择](./event-manager-config.md)：`IEventManager` 二选一装配与本地线程池实现
 - [RocketMQ 配置设计原则](./rocketmq-config.md)：应用级装配与聚合侧只注册订阅的分工
 - [核心：领域服务](../core/domain-service.md)：四类契约与 `@DomainService` 注解机制
-- [核心：领域事件](../core/domain-events.md)：`IEventRegistry` 六个重载、条件判定与依赖传播
+- [核心：领域事件](../core/domain-events.md)：`IEventRegistry` 六个重载、`registerFanoutRoot`、条件判定与依赖传播
