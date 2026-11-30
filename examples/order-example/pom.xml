@@ -68,6 +68,11 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- gRPC 模式必引：rocketmq-client-java 在框架模块中是 optional，不会传递；缺失时 gRPC 装配类静默跳过 -->
+        <dependency>
+            <groupId>org.apache.rocketmq</groupId>
+            <artifactId>rocketmq-client-java</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.pragmatic-ddd</groupId>
             <artifactId>pragmatic-ddd-kafka</artifactId>

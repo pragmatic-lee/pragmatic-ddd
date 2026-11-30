@@ -15,8 +15,10 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class OrderEventTopicConfig {
 
-    /** 订单域事件汇聚的默认 topic。 */
-    private static final String DEFAULT_TOPIC = "data_sync_event";
+    /**
+     * 订单域事件汇聚的默认 topic。
+     */
+    private static final String DEFAULT_TOPIC = "order_business_event";
 
     /**
      * 订单域事件的主题路由：未单独声明的事件统一投递到默认 topic。
@@ -26,7 +28,8 @@ public class OrderEventTopicConfig {
     @Bean
     public ITopicResolver orderTopicResolver() {
         return ConfigurableTopicResolver.builder()
-                .eventTopic("OrderDataSyncEvent","sy_event")
+                .eventTopic("OrderDataSyncEvent", "order_sync_data_event")
+                .subscriberTopic("OrderDataSyncEvent", "reconcile", "order_reconcile_event")
                 .globalDefaultTopic(DEFAULT_TOPIC)
                 .build();
     }

@@ -79,25 +79,39 @@ HTTP 下单 → Order 聚合根 → MySQL（t_order + outbox_message 同事务�
 
 ### 3.1 切换方式
 
-`IEventManager` 有两套实现，示例通过 `pragmatic-ddd.event.bus` 单开关切换，业务代码（聚合根、投影、订阅者登记）完全一致：
+`IEventManager` 有三套实现，示例通过 `pragmatic-ddd.event.bus` 与 `pragmatic-ddd.event.rocketmq.protocol` 两个开关切换，业务代码（聚合根、投影、订阅者登记）完全一致：
 
-| `pragmatic-ddd.event.bus` | 装配类 | 实现模块 | 配置前缀 |
-| --- | --- | --- | --- |
-| `kafka`（示例默认） | `KafkaConfig` | `pragmatic-ddd-kafka` | `pragmatic-ddd.event.kafka.*` |
-| `rocketmq` | `RocketMQConfig` | `pragmatic-ddd-rocketmq` | `pragmatic-ddd.event.rocketmq.*` |
+| `event.bus` | `event.rocketmq.protocol` | 装配类 | 实现模块 | 配置前缀 |
+| --- | --- | --- | --- | --- |
+| `kafka` | — | `DddKafkaAutoConfiguration` | `pragmatic-ddd-kafka` | `pragmatic-ddd.event.kafka.*` |
+| `rocketmq` | 未配 / `remoting`（默认） | `DddRocketMqAutoConfiguration` | `pragmatic-ddd-rocketmq` | `pragmatic-ddd.event.rocketmq.*` |
+| `rocketmq`（示例默认） | `grpc` | `DddRocketMqGrpcAutoConfiguration` | `pragmatic-ddd-rocketmq` | `pragmatic-ddd.event.rocketmq.*` |
 
-- 两个配置类都用 `@ConditionalOnProperty` 互斥（Kafka 侧 `havingValue = "kafka"`，RocketMQ 侧 `havingValue = "rocketmq", matchIfMissing = true`），保证容器内只有一个 `IEventManager` Bean；
-- 切换只需改一个配置项，无需改代码：
+- 三个装配类都用 `@ConditionalOnProperty` 互斥，保证容器内只有一个 `IEventManager` Bean；
+- gRPC 模式基于 rocketmq-client-java，仅支持 **RocketMQ 5.x + 开启 Proxy**，且需在 pom 中显式引入 `rocketmq-client-java`（框架模块中该依赖为 optional，不会传递）；
+- 切换只需改配置，无需改代码：
 
-```properties
-# src/main/resources/application.properties 或 docker 挂载的 application-dev.properties
-pragmatic-ddd.event.bus=kafka      # 走 Kafka
-pragmatic-ddd.event.bus=rocketmq   # 走 RocketMQ
+```yaml
+# src/main/resources/application.yaml 或 docker 挂载的 application-dev.yaml
+pragmatic-ddd:
+  event:
+    bus: rocketmq                       # rocketmq（示例默认） / kafka
+    rocketmq:
+      protocol: grpc                    # remoting（默认） / grpc（需 5.x + Proxy）
+      proxy-addr: rmqbroker:8081        # Proxy 端口，不是 namesrv 的 9876
 ```
 
 - topic 由 `OrderEventTopicConfig` 的 `ConfigurableTopicResolver` 统一提供，主 topic 固定为 `data_sync_event`；Kafka 侧在此基础上按后缀派生 `-retry`（重试）与 `-dlq`（死信）。
 
-> `KafkaConfig` 只负责装配：`kafkaProperties(...)` 把 `pragmatic-ddd.event.kafka.*` 绑定成 `KafkaProperties`，`orderEventManager(...)` 构建 `KafkaEventManager`（producer/consumer 内部自建），`startKafkaOnReady(...)` 在应用就绪后（`ApplicationRunner`）调用 `start()` 订阅 topic。
+> 事件管理器由 `pragmatic-ddd-spring-boot` 自动装配：三个配置类依据开关产出唯一的 `IEventManager`，`DddStartupLifecycle` 在应用就绪后调用 `start()` 订阅 topic。gRPC 模式下 topic 必须在 `start()` 前固定，因此不要在启动后动态注册新 topic。
+
+**gRPC 模式与 Kafka 模式的行为差异：**
+
+| 维度 | Kafka | RocketMQ gRPC |
+| --- | --- | --- |
+| 延时消息（`reconcile` 订阅为 DELAYED） | `delayed-policy: immediate`，立即发送 | 按 `default-delay-level` 延迟，默认 3 档 = 10 秒 |
+| 失败重试 | 内联重试 → `{topic}-retry` → 回投 → `{topic}-dlq` | Broker Proxy 重试（`deliveryAttempt`），无独立死信 topic |
+| 排障入口 | Kafka UI 查看 retry / dlq topic | RocketMQ Dashboard 查看消息轨迹 |
 
 ### 3.2 Kafka 关键配置项
 
@@ -185,7 +199,7 @@ bash setup.sh
 
 ### 4.4 启动 Kafka（脚本未覆盖，需手动一次）
 
-> ⚠️ 当前 `setup.sh` 的第 1 步**没有拉起 `kafka` / `kafkaui`**，也没有等待 Kafka 就绪；而 `docker/order-example/config/application-dev.properties` 里 `pragmatic-ddd.event.bus=kafka`、`pragmatic-ddd.event.kafka.bootstrap-servers=kafka:9092`。因此走 Kafka 事件总线时，`setup.sh` 跑完后还需补一条命令（幂等，可重复执行）：
+> ⚠️ 当前 `setup.sh` 的第 1 步**没有拉起 `kafka` / `kafkaui`**，也没有等待 Kafka 就绪；而 `docker/order-example/config/application-dev.yaml` 里仍保留 `pragmatic-ddd.event.kafka.*` 配置。因此回切 Kafka 事件总线时，`setup.sh` 跑完后还需补一条命令（幂等，可重复执行）：
 
 ```bash
 cd examples/order-example/docker
@@ -210,7 +224,7 @@ docker exec my-kafka kafka-topics --bootstrap-server localhost:9092 --list
 
 - topic **不需要手动创建**：broker 默认开启自动建 topic，框架首次 `send()` 时 broker 自动创建（`data_sync_event`；发生消费失败后才会派生 `-retry` / `-dlq`）；
 - 建议**先启动 Kafka、再下单**：若 Kafka 未就绪，事件仍会安全落在 `outbox_message`（PENDING），业务请求不受影响，但投影不会更新；`OutboxRelay` 兜底轮询（默认 5 分钟一轮、最多 10 次）会在 Kafka 恢复后自动重投，也可以直接重启应用立即触发推送；
-- 用 RocketMQ 事件总线时可跳过本节：把配置改为 `pragmatic-ddd.event.bus=rocketmq`，或直接用 `setup.sh` 已拉起的 RocketMQ。
+- 当前示例默认走 RocketMQ gRPC（`bus: rocketmq` + `protocol: grpc`），可跳过本节：`setup.sh` 已拉起 namesrv 与 broker，broker 开启 Proxy 并监听 8081。
 
 ### 4.5 验证全链路
 
@@ -296,21 +310,24 @@ ES_URL=http://<你的ES地址>:9200 bash docker/es/init/order-es-create-index.sh
 
 ### 5.5 连接配置
 
-应用的外部化配置在 `docker/order-example/config/application-dev.properties`（容器挂载 `/app/config`，覆盖 jar 内默认值）。已有环境需修改以下连接项：
+应用的外部化配置在 `docker/order-example/config/application-dev.yaml`（容器挂载 `/app/config`，覆盖 jar 内默认值）。已有环境需修改以下连接项：
 
 | 配置项 | 一键启动值（compose 服务名） | 已有环境改为 |
 | --- | --- | --- |
 | `spring.datasource.url` | `jdbc:mysql://mysql:3306/order_example` | 你的 MySQL 地址 |
 | `spring.datasource.password` | `MySqlXXL123` | 你的密码 |
 | `elasticsearch.hosts` | `http://elasticsearch:9200` | 你的 ES 地址 |
-| `pragmatic-ddd.event.bus` | `kafka` | 你的事件总线（`kafka` / `rocketmq`） |
-| `pragmatic-ddd.event.kafka.bootstrap-servers` | `kafka:9092` | 你的 Kafka broker 地址 |
-| `pragmatic-ddd.event.kafka.group` | `order_example_consumer` | 你的消费组（避免与他人共用） |
-| `pragmatic-ddd.event.rocketmq.name-server` | `rmqnamesrv:9876` | 你的 NameServer 地址（`pragmatic-ddd.event.bus=rocketmq` 时生效） |
+| `pragmatic-ddd.event.bus` | `rocketmq` | 你的事件总线（`rocketmq` / `kafka`） |
+| `pragmatic-ddd.event.rocketmq.protocol` | `grpc` | `remoting`（4.x/5.x） / `grpc`（5.x + Proxy） |
+| `pragmatic-ddd.event.rocketmq.proxy-addr` | `rmqbroker:8081` | 你的 Proxy 地址（**不是** NameServer 的 9876） |
+| `pragmatic-ddd.event.rocketmq.consumer-group` | `order_example_consumer` | 你的消费组（避免与他人共用） |
+| `pragmatic-ddd.event.rocketmq.name-server` | `rmqnamesrv:9876` | 仅 `protocol=remoting` 时生效 |
+| `pragmatic-ddd.event.kafka.bootstrap-servers` | `kafka:9092` | 回切 Kafka 时你的 broker 地址 |
+| `pragmatic-ddd.event.kafka.group` | `order_example_consumer` | 回切 Kafka 时你的消费组 |
 
 其余配置（连接池、超时、重试、批量预算）为框架推荐值，一般无需改动。
 
-> **密码安全建议**：`pragmatic-ddd.event.rocketmq.name-server` 支持环境变量注入（`ROCKETMQ_NAMESRV`）；MySQL 密码目前示例为明文，接入生产环境前请修改并考虑用环境变量替换。
+> **密码安全建议**：`pragmatic-ddd.event.rocketmq.proxy-addr` 与 `name-server` 分别支持环境变量注入（`ROCKETMQ_PROXY_ADDR` / `ROCKETMQ_NAMESRV`）；MySQL 密码目前示例为明文，接入生产环境前请修改并考虑用环境变量替换。
 
 ### 5.6 运行应用
 
@@ -320,8 +337,8 @@ ES_URL=http://<你的ES地址>:9200 bash docker/es/init/order-es-create-index.sh
 mvn -pl examples/order-example -am spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-- 使用 `src/main/resources/application.properties`（默认 `localhost` 地址、`pragmatic-ddd.event.bus=kafka`、`pragmatic-ddd.event.kafka.bootstrap-servers=127.0.0.1:9092`）；若中间件不在本机，按 [5.5](#55-连接配置) 改配置
-- **注意（RocketMQ）**：本机 JVM 直连 RocketMQ 时，broker 注册地址（`broker.conf` 的 `brokerIP1`）必须是本机可达的地址——compose 里的 `rmqbroker` 服务名仅在容器网络内有效，本机直连需改为宿主机 IP 或 `127.0.0.1`
+- 使用 `src/main/resources/application.yaml`（默认 `localhost` 地址、`pragmatic-ddd.event.bus=rocketmq`、`protocol=grpc`、`proxy-addr=127.0.0.1:8081`）；若中间件不在本机，按 [5.5](#55-连接配置) 改配置
+- **注意（RocketMQ gRPC）**：本机 JVM 直连时，`proxy-addr` 指向 broker 的 Proxy 端口 `8081`（不是 namesrv 的 `9876`），且 broker 注册地址（`broker.conf` 的 `brokerIP1`）必须是本机可达的地址——compose 里的 `rmqbroker` 服务名仅在容器网络内有效，本机直连需改为宿主机 IP 或 `127.0.0.1`
 - **注意（Kafka）**：compose 里 `kafka` 的 `KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092` 只声明了容器网络内的地址，本机 JVM 用 `127.0.0.1:9092` 连接时元数据会返回不可达的 `kafka:9092`，消费者无法工作；本机直连需为 broker 增加一个宿主机 listener（如 `PLAINTEXT_HOST://localhost:9092`）并把 `pragmatic-ddd.event.kafka.bootstrap-servers` 指向它
 
 **方式 B：构建镜像跑**（与一键启动相同的镜像，但不依赖 compose 中间件）
@@ -335,7 +352,7 @@ docker run -d --name my-order-example -p 9500:9500 \
   order-example:2.0.0
 ```
 
-`<你的配置目录>` 里放修改后的 `application-dev.properties`（见 [5.5](#55-连接配置)）。容器需能访问你的中间件地址（网络互通即可，不要求在同一 compose 网络）。
+`<你的配置目录>` 里放修改后的 `application-dev.yaml`（见 [5.5](#55-连接配置)）。容器需能访问你的中间件地址（网络互通即可，不要求在同一 compose 网络）。
 
 ## 6. docker 目录结构
 

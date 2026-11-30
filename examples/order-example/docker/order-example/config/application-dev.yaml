@@ -65,13 +65,19 @@ order:
 # ===== pragmatic-ddd starter 自动装配所需配置 =====
 pragmatic-ddd:
   event:
-    # 事件总线切换：rocketmq（默认） / kafka
-    bus: kafka
-    # RocketMQ 4.x（Remoting，地址通过环境变量 ROCKETMQ_NAMESRV 注入，避免硬编码）
+    # 事件总线切换：rocketmq / kafka
+    bus: rocketmq
+    # RocketMQ 协议切换：remoting（默认，4.x/5.x） / grpc（5.x + 开启 Proxy）
+    # gRPC 地址指向 broker 的 proxy 端口（8081），不是 namesrv 的 9876；地址通过环境变量注入，避免硬编码
     rocketmq:
+      protocol: grpc
+      proxy-addr: ${ROCKETMQ_PROXY_ADDR:rmqbroker:8081}
+      # name-server 仅 Remoting 使用，保留便于回切
       name-server: ${ROCKETMQ_NAMESRV:rmqnamesrv:9876}
       producer-group: ${ROCKETMQ_PRODUCER_GROUP:order_example_producer}
       consumer-group: ${ROCKETMQ_CONSUMER_GROUP:order_example_consumer}
+      # DELAYED 事件（reconcile）延迟档位：3 = 10s
+      default-delay-level: 3
       retry-times-when-send-failed: 3
       send-msg-timeout: 3000
       max-reconsume-times: 16
