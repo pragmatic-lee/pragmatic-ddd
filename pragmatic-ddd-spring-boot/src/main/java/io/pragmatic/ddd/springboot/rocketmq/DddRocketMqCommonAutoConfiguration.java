@@ -4,7 +4,6 @@ import io.pragmatic.ddd.config.IConfigurationSource;
 import io.pragmatic.ddd.event.spi.IEventManager;
 import io.pragmatic.ddd.event.spi.IEventSerializer;
 import io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer;
-import io.pragmatic.ddd.rocketmq.RocketMqEventManager;
 import io.pragmatic.ddd.rocketmq.RocketMqProperties;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -25,7 +24,7 @@ import org.springframework.context.annotation.Bean;
  * @author wizard-lee
  */
 @AutoConfiguration
-@ConditionalOnClass({RocketMqEventManager.class, IEventManager.class})
+@ConditionalOnClass({RocketMqProperties.class, IEventManager.class})
 @ConditionalOnProperty(name = "pragmatic-ddd.event.bus", havingValue = "rocketmq", matchIfMissing = true)
 public class DddRocketMqCommonAutoConfiguration {
 

@@ -3,8 +3,12 @@ package io.pragmatic.ddd.springboot.rocketmq;
 import io.pragmatic.ddd.event.spi.IEventManager;
 import io.pragmatic.ddd.event.spi.IEventSerializer;
 import io.pragmatic.ddd.event.spi.ITopicResolver;
-import io.pragmatic.ddd.rocketmq.RocketMqEventManager;
 import io.pragmatic.ddd.rocketmq.RocketMqProperties;
+import io.pragmatic.ddd.rocketmq.remoting.IRemotingConsumerSpecProvider;
+import io.pragmatic.ddd.rocketmq.remoting.RocketMqEventManager;
+import io.pragmatic.ddd.rocketmq.remoting.SharedRemotingConsumerSpecProvider;
+import org.apache.rocketmq.client.producer.MQProducer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -30,12 +34,25 @@ import org.springframework.context.annotation.Bean;
 public class DddRocketMqAutoConfiguration {
 
     /**
-     * 装配 RocketMQ 事件管理器（仅 build，不自建 Producer 之外的外部资源）。
-     * 容器关闭时经 {@code shutdown} 回收自建的 Producer/Consumer。
+     * 默认消费分组策略：单消费组、单 Consumer 订阅全部框架内 topic。
      *
-     * @param config        RocketMQ 统一配置
-     * @param topicResolver 主题路由（领域提供）
-     * @param serializer    事件序列化器
+     * @return 消费分组策略
+     */
+    @Bean
+    @ConditionalOnMissingBean(IRemotingConsumerSpecProvider.class)
+    public IRemotingConsumerSpecProvider remotingConsumerSpecProvider() {
+        return new SharedRemotingConsumerSpecProvider();
+    }
+
+    /**
+     * 装配 RocketMQ 事件管理器（仅 build，不建立连接）。
+     * 容器关闭时经 {@code shutdown} 回收自建的 Producer/Consumer；外部注入的 Producer 不回收。
+     *
+     * @param config           RocketMQ 统一配置
+     * @param topicResolver    主题路由（领域提供）
+     * @param serializer       事件序列化器
+     * @param specProvider     消费分组策略
+     * @param producerProvider 外部注入的 Producer（可选）
      * @return 事件管理器
      */
     @Bean(destroyMethod = "shutdown")
@@ -43,11 +60,15 @@ public class DddRocketMqAutoConfiguration {
     @ConditionalOnProperty(name = "pragmatic-ddd.event.rocketmq.protocol", havingValue = "remoting", matchIfMissing = true)
     public IEventManager eventManager(RocketMqProperties config,
                                       ITopicResolver topicResolver,
-                                      IEventSerializer serializer) {
-        return RocketMqEventManager.builder()
+                                      IEventSerializer serializer,
+                                      IRemotingConsumerSpecProvider specProvider,
+                                      ObjectProvider<MQProducer> producerProvider) {
+        RocketMqEventManager.Builder builder = RocketMqEventManager.builder()
                 .config(config)
                 .topicResolver(topicResolver)
                 .serializer(serializer)
-                .build();
+                .consumerSpecProvider(specProvider);
+        producerProvider.ifAvailable(builder::producer);
+        return builder.build();
     }
 }

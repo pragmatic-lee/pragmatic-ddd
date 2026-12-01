@@ -7,6 +7,14 @@
 
 ## [未发布]
 
+### 破坏性变更：RocketMQ 按协议分包（pragmatic-ddd-rocketmq）
+
+`io.pragmatic.ddd.rocketmq` 包下的协议专属类按 gRPC / Remoting 拆分到子包，类名不变。
+
+- **包路径变化**：`RocketMqGrpcEventManager` / `IConsumerSpecProvider` / `ConsumerSpec` / `SharedConsumerSpecProvider` 迁至 `io.pragmatic.ddd.rocketmq.grpc`；`RocketMqEventManager` / `IRemotingConsumerSpecProvider` / `RemotingConsumerSpec` / `SharedRemotingConsumerSpecProvider` 迁至 `io.pragmatic.ddd.rocketmq.remoting`。
+- **不变**：`RocketMqProperties` / `RocketMqConfiguration` / `Fastjson2EventSerializer` 仍留在根包；所有类的简单名与类签名不变。
+- **升级动作**：引用上述协议类的 import 改为对应子包路径。
+
 ### 破坏性变更：`TrackedList` 四桶（pragmatic-ddd-core）
 
 子实体带行标识时，「改一行」由「DELETE + INSERT 同一主键」改为「UPDATE」，审计字段不再被重写。

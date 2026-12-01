@@ -5,7 +5,7 @@ package io.pragmatic.ddd.rocketmq;
  *
  * @author wizard-lee
  */
-final class ShareDomainEventKeys {
+public final class ShareDomainEventKeys {
 
     public static final String R3 = "r3";
     public static final String R2 = "r2";

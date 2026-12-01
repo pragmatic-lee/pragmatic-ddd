@@ -5,6 +5,8 @@ import io.pragmatic.ddd.event.internal.defaults.ConfigurableTopicResolver;
 import io.pragmatic.ddd.event.internal.defaults.SubscriberOrderManager;
 import io.pragmatic.ddd.event.spi.ISubscriberOrderManager;
 import io.pragmatic.ddd.event.spi.ITopicResolver;
+import io.pragmatic.ddd.rocketmq.grpc.RocketMqGrpcEventManager;
+import io.pragmatic.ddd.rocketmq.remoting.RocketMqEventManager;
 
 import java.net.Socket;
 import java.util.Arrays;
@@ -18,30 +20,30 @@ import java.util.Arrays;
  *
  * @author wizard-lee
  */
-final class RocketMqTestSupport {
+public final class RocketMqTestSupport {
 
     /** 4.x NameServer 地址（Remoting 协议）。 */
-    static String nameServer() {
+    public static String nameServer() {
         return System.getProperty("rocketmq.name-server", "localhost:9876");
     }
 
     /** 5.x gRPC Proxy 地址。 */
-    static String proxyAddr() {
+    public static String proxyAddr() {
         return System.getProperty("rocketmq.proxy-addr", "localhost:8081");
     }
 
     /** 是否显式跳过 4.x 集成。 */
-    static boolean skip4x() {
+    public static boolean skip4x() {
         return Boolean.getBoolean("rocketmq.skip-4x");
     }
 
     /** 是否显式跳过 5.x 集成。 */
-    static boolean skip5x() {
+    public static boolean skip5x() {
         return Boolean.getBoolean("rocketmq.skip-5x");
     }
 
     /** 4.x NameServer 端口是否可达（短超时探测），或显式 skip 时返回 false。 */
-    static boolean is4xAvailable() {
+    public static boolean is4xAvailable() {
         if (skip4x()) {
             return false;
         }
@@ -49,7 +51,7 @@ final class RocketMqTestSupport {
     }
 
     /** 5.x gRPC Proxy 端口是否可达（短超时探测），或显式 skip 时返回 false。 */
-    static boolean is5xAvailable() {
+    public static boolean is5xAvailable() {
         if (skip5x()) {
             return false;
         }
@@ -78,12 +80,12 @@ final class RocketMqTestSupport {
     }
 
     /** 创建 4.x 事件管理器（使用类名作为默认 topic 的解析器）。 */
-    static RocketMqEventManager create4xManager(String defaultTopic) {
+    public static RocketMqEventManager create4xManager(String defaultTopic) {
         return create4xManager(defaultTopic, null);
     }
 
     /** 创建 4.x 事件管理器（可注入顺序管理器）。 */
-    static RocketMqEventManager create4xManager(String defaultTopic, ISubscriberOrderManager orderManager) {
+    public static RocketMqEventManager create4xManager(String defaultTopic, ISubscriberOrderManager orderManager) {
         RocketMqEventManager.Builder builder = RocketMqEventManager.builder()
                 .config(new RocketMqProperties().setNameServer(nameServer())
                         .setConsumerGroup("pdd-ddd-test-4x"))
@@ -96,12 +98,12 @@ final class RocketMqTestSupport {
     }
 
     /** 创建 5.x 事件管理器（使用类名作为默认 topic 的解析器）。 */
-    static RocketMqGrpcEventManager create5xManager(String defaultTopic) {
+    public static RocketMqGrpcEventManager create5xManager(String defaultTopic) {
         return create5xManager(defaultTopic, null);
     }
 
     /** 创建 5.x 事件管理器（可注入顺序管理器）。 */
-    static RocketMqGrpcEventManager create5xManager(String defaultTopic, ISubscriberOrderManager orderManager) {
+    public static RocketMqGrpcEventManager create5xManager(String defaultTopic, ISubscriberOrderManager orderManager) {
         RocketMqGrpcEventManager.Builder builder = RocketMqGrpcEventManager.builder()
                 .config(new RocketMqProperties().setProxyAddr(proxyAddr())
                         .setConsumerGroup("pdd-ddd-test-5x"))
@@ -114,12 +116,12 @@ final class RocketMqTestSupport {
     }
 
     /** 构建仅含全局默认 topic 的解析器（模式 A：所有 Event 走同一底层 topic）。 */
-    static ITopicResolver singleTopicResolver(String topic) {
+    public static ITopicResolver singleTopicResolver(String topic) {
         return ConfigurableTopicResolver.builder().globalDefaultTopic(topic).build();
     }
 
     /** 构建按事件类型分 topic 的解析器（模式 B）。 */
-    static ITopicResolver perEventTypeResolver(String defaultTopic,
+    public static ITopicResolver perEventTypeResolver(String defaultTopic,
                                                Class<? extends IDomainEvent> eventA, String topicA,
                                                Class<? extends IDomainEvent> eventB, String topicB) {
         return ConfigurableTopicResolver.builder()
@@ -130,7 +132,7 @@ final class RocketMqTestSupport {
     }
 
     /** 构建按订阅者分 topic 的解析器（模式 C）。 */
-    static ITopicResolver perSubscriberResolver(String defaultTopic, String event, String subscriber, String topic) {
+    public static ITopicResolver perSubscriberResolver(String defaultTopic, String event, String subscriber, String topic) {
         return ConfigurableTopicResolver.builder()
                 .globalDefaultTopic(defaultTopic)
                 .subscriberTopic(event, subscriber, topic)
@@ -141,7 +143,7 @@ final class RocketMqTestSupport {
      * 构建同一事件下多个订阅者共享同一 topic 的解析器（模式 C'：延时订阅者单独 topic）。
      * 未在订阅者列表中登记的同事件订阅者仍落全局默认 topic。
      */
-    static ITopicResolver perSubscriberResolver(String defaultTopic,
+    public static ITopicResolver perSubscriberResolver(String defaultTopic,
                                                Class<? extends IDomainEvent> eventType,
                                                String topic,
                                                String... subscribers) {
@@ -153,7 +155,7 @@ final class RocketMqTestSupport {
     }
 
     /** 探测用默认顺序管理器。 */
-    static ISubscriberOrderManager orderManager() {
+    public static ISubscriberOrderManager orderManager() {
         return new SubscriberOrderManager();
     }
 }
