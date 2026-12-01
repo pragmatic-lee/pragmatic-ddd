@@ -3,8 +3,12 @@ package io.pragmatic.ddd.springboot.rocketmq;
 import io.pragmatic.ddd.event.spi.IEventManager;
 import io.pragmatic.ddd.event.spi.IEventSerializer;
 import io.pragmatic.ddd.event.spi.ITopicResolver;
+import io.pragmatic.ddd.rocketmq.IConsumerSpecProvider;
 import io.pragmatic.ddd.rocketmq.RocketMqGrpcEventManager;
 import io.pragmatic.ddd.rocketmq.RocketMqProperties;
+import io.pragmatic.ddd.rocketmq.SharedConsumerSpecProvider;
+import org.apache.rocketmq.client.apis.producer.Producer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -32,12 +36,26 @@ import org.springframework.context.annotation.Bean;
 public class DddRocketMqGrpcAutoConfiguration {
 
     /**
+     * 默认消费分组策略：单消费组、单 Consumer 订阅全部框架内 topic。
+     * 应用声明同类型 Bean 即覆盖。
+     *
+     * @return 消费分组策略
+     */
+    @Bean
+    @ConditionalOnMissingBean(IConsumerSpecProvider.class)
+    public IConsumerSpecProvider consumerSpecProvider() {
+        return new SharedConsumerSpecProvider();
+    }
+
+    /**
      * 装配 gRPC 协议事件管理器（仅 build，启动由生命周期组件触发）。
      * 容器关闭时经 {@code shutdown} 回收自建的 Producer/Consumer。
      *
-     * @param config        RocketMQ 统一配置（含 proxyAddr）
-     * @param topicResolver 主题路由（领域提供）
-     * @param serializer    事件序列化器
+     * @param config           RocketMQ 统一配置（含 proxyAddr）
+     * @param topicResolver    主题路由（领域提供）
+     * @param serializer       事件序列化器
+     * @param specProvider     消费分组策略
+     * @param producerProvider 应用自定义的 gRPC Producer（可选，存在则外部注入全权管理）
      * @return 事件管理器
      */
     @Bean(destroyMethod = "shutdown")
@@ -45,11 +63,15 @@ public class DddRocketMqGrpcAutoConfiguration {
     @ConditionalOnProperty(name = "pragmatic-ddd.event.rocketmq.protocol", havingValue = "grpc")
     public IEventManager grpcEventManager(RocketMqProperties config,
                                           ITopicResolver topicResolver,
-                                          IEventSerializer serializer) {
-        return RocketMqGrpcEventManager.builder()
+                                          IEventSerializer serializer,
+                                          IConsumerSpecProvider specProvider,
+                                          ObjectProvider<Producer> producerProvider) {
+        RocketMqGrpcEventManager.Builder builder = RocketMqGrpcEventManager.builder()
                 .config(config)
                 .topicResolver(topicResolver)
                 .serializer(serializer)
-                .build();
+                .consumerSpecProvider(specProvider);
+        producerProvider.ifAvailable(builder::producer);
+        return builder.build();
     }
 }

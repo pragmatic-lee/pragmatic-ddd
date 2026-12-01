@@ -32,8 +32,12 @@ pragmatic-ddd-rocketmq
   ├── Fastjson2EventSerializer  (实现 core IEventSerializer; 默认序列化器)
   ├── RocketMqEventManager      (Remoting; extends AbstractMQEventManager)
   │     └── builder().config().topicResolver().producer().orderManager().serializer().metrics().build()
-  └── RocketMqGrpcEventManager  (gRPC; extends AbstractMQEventManager)
-        └── builder() 同构, Producer 类型为 gRPC Producer
+  ├── RocketMqGrpcEventManager  (gRPC; extends AbstractMQEventManager)
+  │     └── builder().config().topicResolver().consumerSpecProvider().producerConnection().producer()
+  │                   .orderManager().serializer().metrics().build()
+  ├── ConsumerSpec              (gRPC 消费规格: group + topics + ClientConfiguration + maxReconsumeTimes)
+  ├── IConsumerSpecProvider     (gRPC 分组策略 SPI)
+  └── SharedConsumerSpecProvider(默认策略: 单消费组、单 Consumer 订阅全部框架内 topic)
 
 依赖 core 端口（io.pragmatic.ddd.event.spi）：
   IEventManager / IEventSerializer / ITopicResolver / IEventMetrics / ISubscriberOrderManager
@@ -144,6 +148,7 @@ RocketMqGrpcEventManager eventManager = RocketMqGrpcEventManager.builder()
         .config(new RocketMqConfig().setProxyAddr("127.0.0.1:8081")
                 .setProducerGroup("ORDER_PRODUCER_GROUP"))
         .topicResolver(myTopicResolver)               // 必填
+        .consumerSpecProvider(new SharedConsumerSpecProvider()) // 可选，缺省即此
         .build();
 
 eventManager.start();
@@ -161,8 +166,69 @@ eventManager.shutdown();
 | 延迟消息 | `setDelayTimeLevel(级别)` | `setDeliveryTimestamp(绝对时间戳)`，内部按级别映射到毫秒 |
 | 消费确认 | `ConsumeConcurrentlyStatus` | `ConsumeResult.SUCCESS/FAILURE` |
 | 关闭 | `shutdown()` | `close()`（封装在 `shutdown()` 内） |
+| 消费分组 | 单一消费组订阅全部 topic | 由 `IConsumerSpecProvider` 策略决定，可共用可隔离 |
 
 > gRPC 默认延迟级别映射（与 RocketMQ 等级一致）：1s / 5s / 10s / 30s / 1m / 2m / ... / 1h / 2h，共 18 级；`defaultDelayLevel` 越界时自动夹取到有效区间。
+
+#### gRPC 消费分组：ConsumerSpec 与 IConsumerSpecProvider
+
+gRPC 管理器不再把"怎么连、怎么分组"写死在内部，而是由 `IConsumerSpecProvider` 声明一组 `ConsumerSpec`，框架按规格校验并逐一构建 `PushConsumer`：
+
+| 类型 | 职责 |
+| --- | --- |
+| `ConsumerSpec` | 单个消费组规格：`consumerGroup`、订阅 `topics`、SDK 原生 `ClientConfiguration`、`maxReconsumeTimes` |
+| `IConsumerSpecProvider` | 分组策略 SPI：`provide(frameworkTopics, defaults)` 产出 `List<ConsumerSpec>` |
+| `SharedConsumerSpecProvider` | 默认策略：单消费组、单 Consumer 订阅全部框架内 topic（开箱可用） |
+
+`RocketMqGrpcEventManager` 在 `start()` 中先经 `topicResolver.getAllTopics()` 收集框架内 topic，再调用策略，随后 `validateSpecs(...)` 做启动期快速失败：规格非空、`consumerGroup` 非空且唯一、`topics` 非空且均来自框架内 topic、一个 topic 至多归属一个消费组、`clientConfiguration` / `maxReconsumeTimes` 非空，并对未覆盖的 topic 告警（不阻断）。每个 topic 只归属一个 `ConsumerSpec`，`consume()` 据此查表取该组的重试上限做 DLQ 判定。
+
+**共用（默认）与隔离（自定义 SPI）对照**：
+
+| 维度 | 共用（默认策略） | 隔离（应用实现 SPI） |
+| --- | --- | --- |
+| 规格数量 | 1 | N（如每 topic 一个） |
+| 消费组 | `config.getConsumerGroup()` | 应用命名，如 `group + "-" + topic` |
+| Consumer 实例 / 位点 | 1 / 全局一份 | N / 每组独立 |
+
+自定义隔离示例（`accessKey` / `secretKey` 从配置源或环境变量读取，禁止硬编码）：
+
+```java
+@Component
+public class PerTopicConsumerSpecProvider implements IConsumerSpecProvider {
+
+    @Override
+    public List<ConsumerSpec> provide(Set<String> frameworkTopics, RocketMqProperties defaults) {
+        ClientConfiguration connection = ClientConfiguration.newBuilder()
+                .setEndpoints(defaults.getProxyAddr())
+                .enableSsl(true)
+                .setCredentialsProvider(CredentialsProvider.basicNew(accessKey, secretKey))
+                .build();
+        return frameworkTopics.stream()
+                .map(topic -> new ConsumerSpec(
+                        defaults.getConsumerGroup() + "-" + topic,
+                        Set.of(topic),
+                        connection,
+                        defaults.getMaxReconsumeTimes()))
+                .toList();
+    }
+}
+```
+
+> `IConsumerSpecProvider` 直接使用 SDK 原生 `ClientConfiguration`，框架不做中间值对象与参数翻译；因此应用可完整表达 SSL、AK/SK、namespace、requestTimeout 等连接参数。Spring Boot 以 `@ConditionalOnMissingBean(IConsumerSpecProvider.class)` 装配默认策略，应用声明同名 Bean 即覆盖。
+
+#### gRPC Producer 双路径
+
+Producer 无状态、可直接注入，故 gRPC 管理器提供两条路径：
+
+| 路径 | 入口 | topic 集合 | 生命周期 |
+| --- | --- | --- | --- |
+| 框架自建（默认） | 不注入 Producer | 仅 `topicResolver.getAllTopics()`（框架内） | 框架 `start()` 构建、`shutdown()` 关闭 |
+| 外部注入 | `builder().producer(p)` | 应用自行 `setTopics`（框架内 ∪ 框架外全集） | 应用全权管理，`shutdown()` 不关闭 |
+
+- 框架自建时如需 SSL / 鉴权，用 `builder().producerConnection(ClientConfiguration)` 传入原生配置；未提供时框架仅 `setEndpoints(proxyAddr)`，其余交 SDK 默认值。
+- 需要"一个 Producer 同时服务框架内外 topic"时，用外部注入路径，框架不补、不校验、不改写其 topic 集合。
+
+
 
 ### 2.4 订阅者注册
 
@@ -302,6 +368,8 @@ _root_ → __dispatch__ ─┬─ notify-customer   → publish 只发 1 条 __d
 
 > ⚠️ **重要约束**：topic 集合必须在 `start()` 前确定。gRPC 的订阅在 `PushConsumer` 构建时固化，`start()` 之后不支持追加 topic；Remoting 虽可在运行期追加订阅，但框架不会在启动后重新解析 topic，topic 集合仍以启动时 `getAllTopics()` 的结果为准。
 
+> ⚠️ **重要约束**：gRPC 的消费分组由 `IConsumerSpecProvider` 产出，`validateSpecs(...)` 在 `start()` 期做快速失败：`consumerGroup` 非空且唯一、每个 `topics` 非空且来自框架内 topic、**一个 topic 至多归属一个消费组**（不支持同应用广播）。需要"同应用多组消费同一 topic"时应拆分为多个应用/管理器实例。
+
 ### 3.2 外部注入 Producer 的生命周期
 
 > ⚠️ **重要约束**：通过 `builder().producer(...)` 注入的 Producer（Remoting 为 `MQProducer`，gRPC 为 `Producer`）由调用方持有，`shutdown()` **不会**关闭它；仅框架自建的 Producer 才在 `shutdown()` 中被释放。与 Spring 容器共享 Producer 时，需自行管理其生命周期。
@@ -344,6 +412,7 @@ _root_ → __dispatch__ ─┬─ notify-customer   → publish 只发 1 条 __d
 | 初始化 Consumer | `subscribe` 失败 | `RegisterDomainEventException(topic, cause)` |
 | 发送 | Producer 发送失败 | `PublishEventException(entityId, cause)`；同时 `metrics.recordPublish(..., false, ...)` |
 | 启动 Producer/Consumer | `start()` 失败 | `RegisterDomainEventException`（Remoting）/ `RuntimeException`（gRPC） |
+| 启动校验消费规格 | 规格为空 / group 为空或重复 / topic 为空未知或跨组重复 / 连接或重试上限为空 | `IllegalStateException`（gRPC `validateSpecs`，`start()` 触发） |
 | 启动校验扇出根 | 根拓扑被破坏或分发 topic 无法解析 | `IllegalStateException`（`initTopics()`，Remoting 由 `start()` 触发） |
 | 注册订阅者 | 扇出根在首个订阅者之后声明 / 依赖 `__dispatch__` 但未声明扇出根 | `IllegalStateException`（fail-fast） |
 | 注册订阅者 | 业务别名使用 `_root_` / `__dispatch__` | `IllegalArgumentException`（框架保留别名） |
@@ -413,6 +482,9 @@ public class MyEventMetrics implements IEventMetrics {
 | `RocketMqConfig` | 链式 setter 或 `bind(source)`；`RocketMqConfiguration` 为门面 | `nameServer`（Remoting）/ `proxyAddr`（gRPC）二选一必填 |
 | `RocketMqEventManager` | Remoting，4.x/5.x | `builder().config().topicResolver().build()`，无 `init()`，用 `start()` |
 | `RocketMqGrpcEventManager` | gRPC，仅 5.x + Proxy | 同 builder 结构；Producer 类型为 gRPC `Producer` |
+| `IConsumerSpecProvider` | gRPC 分组策略 SPI | 缺省 `SharedConsumerSpecProvider`；一个 topic 至多归属一个消费组 |
+| `ConsumerSpec` | gRPC 消费规格 | `group` / `topics` / `ClientConfiguration` / `maxReconsumeTimes` 均不可为空 |
+| gRPC Producer 双路径 | 自建 `producerConnection(...)` / 外部注入 `producer(...)` | 自建只 set 框架内 topic；外部注入全权管理且 `shutdown()` 不关闭 |
 | `topicResolver` | `ITopicResolver`，两个管理器构造必填 | 缺失 `build()` 抛 NPE |
 | `serializer` / `metrics` | 缺省 `Fastjson2EventSerializer` / `NoOpEventMetrics` | 可注入自定义实现 |
 | 外部 Producer | `builder().producer(...)` | `shutdown()` 不关闭外部注入的 Producer |

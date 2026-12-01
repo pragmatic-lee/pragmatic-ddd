@@ -3,14 +3,19 @@ package io.pragmatic.ddd.springboot.rocketmq;
 import io.pragmatic.ddd.event.spi.IEventManager;
 import io.pragmatic.ddd.event.spi.IEventSerializer;
 import io.pragmatic.ddd.event.spi.ITopicResolver;
+import io.pragmatic.ddd.rocketmq.IConsumerSpecProvider;
 import io.pragmatic.ddd.rocketmq.RocketMqEventManager;
 import io.pragmatic.ddd.rocketmq.RocketMqGrpcEventManager;
 import io.pragmatic.ddd.rocketmq.RocketMqProperties;
+import io.pragmatic.ddd.rocketmq.SharedConsumerSpecProvider;
 import io.pragmatic.ddd.springboot.configuration.DddConfigurationAutoConfiguration;
+import org.apache.rocketmq.client.apis.producer.Producer;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import java.lang.reflect.Field;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -114,6 +119,50 @@ class DddRocketMqAutoConfigurationTests {
                     assertThat(context).doesNotHaveBean(IEventManager.class);
                     assertThat(context).doesNotHaveBean(RocketMqProperties.class);
                     assertThat(context).doesNotHaveBean(IEventSerializer.class);
+                });
+    }
+
+    /**
+     * 容器未声明消费分组策略时，提供默认的 {@link SharedConsumerSpecProvider}。
+     */
+    @Test
+    void shouldProvideDefaultConsumerSpecProvider() {
+        this.baseRunner.run(context -> {
+            assertThat(context).hasSingleBean(IConsumerSpecProvider.class);
+            assertThat(context.getBean(IConsumerSpecProvider.class))
+                    .isInstanceOf(SharedConsumerSpecProvider.class);
+        });
+    }
+
+    /**
+     * 使用方声明消费分组策略后，默认策略退让。
+     */
+    @Test
+    void shouldBackOffDefaultConsumerSpecProvider() {
+        IConsumerSpecProvider custom = mock(IConsumerSpecProvider.class);
+        this.baseRunner
+                .withBean(IConsumerSpecProvider.class, () -> custom)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(IConsumerSpecProvider.class);
+                    assertThat(context.getBean(IConsumerSpecProvider.class)).isSameAs(custom);
+                });
+    }
+
+    /**
+     * 使用方声明 gRPC Producer Bean 时，被接入管理器构建器作为外部注入 Producer。
+     */
+    @Test
+    void shouldInjectExternalProducerBean() throws Exception {
+        Producer producer = mock(Producer.class);
+        this.baseRunner
+                .withPropertyValues("pragmatic-ddd.event.rocketmq.protocol=grpc")
+                .withBean(Producer.class, () -> producer)
+                .run(context -> {
+                    IEventManager manager = context.getBean(IEventManager.class);
+                    assertThat(manager).isInstanceOf(RocketMqGrpcEventManager.class);
+                    Field field = RocketMqGrpcEventManager.class.getDeclaredField("producer");
+                    field.setAccessible(true);
+                    assertThat(field.get(manager)).isSameAs(producer);
                 });
     }
 

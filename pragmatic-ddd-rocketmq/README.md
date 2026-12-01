@@ -10,6 +10,7 @@
 - [4. 需要注入的配置项](#4-需要注入的配置项)
 - [5. 运行命令速查](#5-运行命令速查)
 - [6. 常见问题](#6-常见问题)
+- [7. gRPC 消费分组与 Producer 双路径](#7-grpc-消费分组与-producer-双路径)
 
 ## 1. 概述
 
@@ -142,3 +143,22 @@ mvn test -Dtest=RocketMqDomainEventManagerTest
 - **报 Topic 不存在？** 集成测试不会自动建 Topic，请按第 3.2 节预建全部 Topic（尤其 `pdd_ddd_` 前缀系列）。
 - **报 `The consumer group[...] has been created before`？** 说明同一 JVM 内为同一消费组创建了多个 Consumer。框架已改为每个消费组一个 Consumer 订阅全部 topic，请确认未自行按 topic 拆分同组 Consumer。
 - **纯单测失败？** 纯单测不依赖外部，若失败通常为代码或依赖问题，与 RocketMQ 环境无关。
+
+## 7. gRPC 消费分组与 Producer 双路径
+
+`RocketMqGrpcEventManager` 的消费拓扑与 Producer 来源均可由应用声明：
+
+| 能力 | 入口 | 说明 |
+| --- | --- | --- |
+| 消费分组策略 | `builder().consumerSpecProvider(IConsumerSpecProvider)` | 缺省 `SharedConsumerSpecProvider`（单组单 Consumer 订阅全部框架内 topic）；实现 SPI 即可按 topic 隔离、按组配置连接 |
+| 消费规格 | `ConsumerSpec(group, topics, clientConfiguration, maxReconsumeTimes)` | 直接持有 SDK 原生 `ClientConfiguration`，框架不做参数翻译 |
+| 自建 Producer 连接 | `builder().producerConnection(ClientConfiguration)` | 配置 SSL / 鉴权等；不传时仅设 endpoints |
+| 外部注入 Producer | `builder().producer(Producer)` | 全权交给应用管理，`shutdown()` 不关闭；需自行 `setTopics` 覆盖框架内外全集 |
+
+相关单元测试（无需 Broker，随 `mvn test` 运行）：
+
+- `SharedConsumerSpecProviderTest`：默认策略产出单规格。
+- `RocketMqGrpcSpecValidationTest`：`validateSpecs` 各类非法规格的快速失败。
+- `RocketMqGrpcExternalProducerTest`：外部注入 Producer 不被 `shutdown()` 关闭。
+
+> 同一 `manager` 实例内一个 topic 至多归属一个 `ConsumerSpec`（不支持广播）；需要同应用多组消费同一 topic 时，拆分为多个应用 / 管理器实例。
