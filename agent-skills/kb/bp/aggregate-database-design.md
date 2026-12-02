@@ -1,6 +1,6 @@
 # BP 卡：聚合数据库设计原则（aggregate-database-design）
 
-> 源：`documentation/best-practices/aggregate-database-design.md` · 派生时间：2026-11-02（§5 标识两模式入卡） · 框架版本：2.1.0
+> 源：`documentation/best-practices/aggregate-database-design.md` · 派生时间：2026-12-02（同步 TrackedList 四桶口径） · 框架版本：2.3.0-SNAPSHOT
 
 ## 1. 核心原则：表边界 = 聚合边界
 
@@ -100,7 +100,7 @@ UNIQUE KEY uk_order_id (order_id)
 
 ## 6. 一致性策略
 
-无物理外键（应用层事务 + 仓储级联，清理先子后主以免孤儿行）；`version` CAS 冲突抛 `OptimisticLockingFailureException`；子集合 `TrackedList` 只发增量 INSERT/DELETE，不整表覆盖。
+无物理外键（应用层事务 + 仓储级联，清理先子后主以免孤儿行）；`version` CAS 冲突抛 `OptimisticLockingFailureException`；子集合 `TrackedList` 按四桶（基线 / 新增 / 更新 / 删除）只发增量 INSERT/UPDATE/DELETE，不整表覆盖；改一行发 UPDATE，**不重写 `created_at` / `created_by`**。
 
 **标识模式决定整存整取的顺序**：
 

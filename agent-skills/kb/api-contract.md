@@ -30,6 +30,8 @@
 
 - `groupId = com.pragmatic-ddd`，Java 包前缀 `io.pragmatic.ddd.*`。两者不通用：**写 `pom.xml` 用前者，写 `import` 用后者**，不得互推。
 - 版本取已发布 `2.2.0`；**不要从框架仓 `pom.xml` 反推**（当前 `2.3.0-SNAPSHOT`，依赖拉不到）。
+- **KB 内容口径**：本 KB 跟踪 main（`2.3.0-SNAPSHOT`）。以下符号在已发布 `2.2.0` 中**不存在**，使用 `2.2.0` 依赖时必须移除：`IEventRegistry.registerFanoutRoot` 与 `AbstractMQEventManager` 扇出 / 诊断扩展；RocketMQ `io.pragmatic.ddd.rocketmq.{grpc,remoting}.*` 子包、6 个消费规格 SPI 与 `pragmatic-ddd.event.rocketmq.protocol`；`ConfigurableTopicResolver` 的 `eventTopic(Class, String)` / `eventTopics(topic, Class...)` / `isExplicitlyConfigured`；`TrackedList` 四桶 API（`getUpdatedItems` / `replace` / `removeById` / `alignWith` / `hasPendingChanges`）。
+- **2.3.0 新增能力的依赖坐标**：使用上述符号时，目标工程依赖必须是 `com.pragmatic-ddd:*:2.3.0-SNAPSHOT`（先在本仓库执行 `mvn install`；发布到 Central 前无法从远程仓库拉取）；只使用 2.2.0 子集时坐标取 `2.2.0`。**同一工程不得混用两个版本**。
 - artifactId 清单唯一权威是 `pragmatic-ddd-bom/pom.xml` 的 `<dependencyManagement>`，未列出者一律不得使用。**无 `pragmatic-ddd-outbox` 模块**：Outbox 是 `pragmatic-ddd-mybatis` 的内置能力（见 `bp/outbox-config.md`）。
 
 | 坐标 | 说明 |
@@ -123,9 +125,10 @@
 
 | 类 / 接口 | 全限定 import | 关键成员 | 注意 |
 | --- | --- | --- | --- |
-| `IRepository<ID, T>` | `io.pragmatic.ddd.repository.IRepository` | `insert` / `update` / `save`（**删除意图优先**：`isEntityDelete()` → `remove`，否则 `isNew()` → `insert`，其余 `update`）/ `findById`（未命中返回 null）/ `remove`（**无默认实现，必须提供**）/ `existsById` / `currentVersion`（不存在返回 -1） | 实现方不得覆写 `save` 判断删除 |
-| `AbstractRepository<ID, T>` | `io.pragmatic.ddd.repository.AbstractRepository` | `insert` / `update` / `remove`（先 `triggerDataSyncHook` 再 `doXxx`，**非 final**）；子类覆写 `doInsert` / `doUpdate` / `doRemove` | `findById` 由子类**直接实现**（基类**无 `doFindById` 钩子**） |
-| `TrackedList<T extends ITrackable<ID>, ID>` | `io.pragmatic.ddd.track.TrackedList` | 构造 `TrackedList()` / `TrackedList(List<T> init)`；写：`append(T)`、`append(List<T>)`、`replace(T)`、`removeById(ID)`、`removeAll()`、`clearAndAppend(List<T>)`、`alignWith(List<T>)`、`update(T oldItem, T newItem)`（**`@Deprecated(since = "2.2.0")`**，同 id 改用 `replace`）；读：`getAppendedItems()`、`getUpdatedItems()`、`getRemovedItems()`、`getAllItems()`、`getInitItems()`、`hasPendingChanges()` | 四桶（基线/新增/更新/删除），同 id 换字段走 UPDATE 桶；元素上界 **`T extends ITrackable<ID>`**；仅用于有独立 DB 行的对象 |
+| `IRepository<ID, T>` | `io.pragmatic.ddd.repository.IRepository` | `void insert(T)` / `void update(T)` / `default void save(T)`（**删除意图优先**：`isEntityDelete()` → `remove`，否则 `isNew()` → `insert`，其余 `update`）/ `T findById(ID)`（未命中返回 `null`）/ `void remove(T)`（**无默认实现，必须提供**）/ `default boolean existsById(ID)` / `default long currentVersion(ID)`（无此聚合返回 `-1`） | 实现方不得覆写 `save` 判断删除 |
+| `AbstractRepository<ID, T>` | `io.pragmatic.ddd.repository.AbstractRepository` | 隐式 `public` 无参构造；`public void insert(T)` / `update(T)` / `remove(T)`（先 `triggerDataSyncHook` 再 `doXxx`，**非 final**）；`protected abstract void doInsert(T)` / `doUpdate(T)` / `doRemove(T)` | `T findById(ID)` 仍由 `IRepository` 抽象、子类**直接实现**（基类**无 `doFindById` 钩子**） |
+| `TrackedList<T extends ITrackable<ID>, ID>` | `io.pragmatic.ddd.track.TrackedList` | 构造 `TrackedList()` / `TrackedList(List<T> init)`；写（均返回 `void`）：`append(T)`、`append(List<T>)`、`replace(T)`、`removeById(ID)`、`removeAll()`、`clearAndAppend(List<T>)`、`alignWith(List<T>)`、`update(T oldItem, T newItem)`（**`@Deprecated`**，同 id 改用 `replace`）；读：`List<T> getAppendedItems()` / `getUpdatedItems()` / `getRemovedItems()` / `getAllItems()` / `getInitItems()`、`boolean hasPendingChanges()` | 四桶（基线/新增/更新/删除），同 id 换字段走 UPDATE 桶；元素上界 **`T extends ITrackable<ID>`**；仅用于有独立 DB 行的对象 |
+| 乐观锁异常（仓储 CAS） | 框架**不提供**该类 | Spring 项目用 `org.springframework.dao.OptimisticLockingFailureException(String)`（制品 `org.springframework:spring-tx`）；非 Spring 项目自定义同名异常 | `bp/repository-design.md` 只给类名；**无 `io.pragmatic.ddd.*` 版本可 import** |
 | `ITrackable<ID>` | `io.pragmatic.ddd.track.ITrackable` | `ID id()` | TrackedList 元素的行标识契约 |
 | `TrackedMap<K, V>` | `io.pragmatic.ddd.track.TrackedMap` | 写：`put` / `putAll` / `remove` / `removeEntry` / `clear`；读：`getInitEntries()` / `getPutEntries()` / `getRemoveKeys()` / `getInsertedEntries()` / `getUpdatedEntries()` / `getRemovedEntries()` / `getAllEntries()` / `getRetainedEntries()` | 键值差量容器，与 `TrackedList` 对称 |
 
@@ -177,7 +180,7 @@
 | --- | --- | --- | --- |
 | `IEventManager` | `io.pragmatic.ddd.event.spi.IEventManager` | extends `IEventPublisher` + `IEventRegistry` + `IEventLifecycle`；`Map<String, List<String>> allEvents()`、`List<ISubscriberOrderManager.OrderEdge> findEventDependencies(String)` | 发布 / 装配事件管理器的核心端口 |
 | `IEventSerializer` | `io.pragmatic.ddd.event.spi.IEventSerializer` | `<T> String serialize(T)`、`<T> T deserialize(String, Class<T>)` | Outbox 重发与广播信封必用，须与事件管理器共用同一实现 |
-| `IEventRegistry` | `io.pragmatic.ddd.event.spi.IEventRegistry` | `registerSubscriber(String subscriberCode, Class<T> cls, IHandle<T> handle, ...)` 多重载（含 condition / policy / depend） | 注册订阅者的端口 |
+| `IEventRegistry` | `io.pragmatic.ddd.event.spi.IEventRegistry` | `registerSubscriber(String subscriberCode, Class<T> cls, IHandle<T> handle, ...)` 6 重载（含 condition / policy / depend）；`registerFanoutRoot(Class<T> eventType)` | 注册订阅者与单根分发登记；`registerFanoutRoot` 必须早于该事件第一个订阅者，否则抛 `IllegalStateException`；`_root_` / `__dispatch__` 为保留别名 |
 | `IHandle<T>` | `io.pragmatic.ddd.event.spi.IHandle` | `void handleEvent(T t)` | `registerSubscriber` 的处理器入参 |
 | `IEventPublisher` | `io.pragmatic.ddd.event.spi.IEventPublisher` | `publish(T)` / `publish(T, String)` / `publish(T, String, boolean)` / `publishList(List<T>)` | `IEventManager` 父接口之一 |
 | `IEventLifecycle` | `io.pragmatic.ddd.event.spi.IEventLifecycle` | `init()` / `start()` / `shutdown()` | MQ 管理器需就绪后调 `start()`（`DddStartupLifecycle` 已代劳） |
@@ -187,9 +190,9 @@
 | `IBroadcastMessenger` | `io.pragmatic.ddd.broadcast.IBroadcastMessenger` | `void send(String topic, String senderCode, String serializedEnvelope)` | 广播通道 |
 | `AggregateMessageEnvelope<P>` | `io.pragmatic.ddd.broadcast.AggregateMessageEnvelope` | `protected AggregateMessageEnvelope(String aggregateType, IDomainEvent source, P payload)`；`@Getter` 全字段 | 广播信封；`wrap` 返回类型 |
 | `AbstractBroadcastSubscriber<T extends IDomainEvent, P>` | `io.pragmatic.ddd.broadcast.AbstractBroadcastSubscriber` | 构造 `protected(IBroadcastMessenger, IEventSerializer, String broadcastTopic, String senderCode)`；abstract `Class<T> subscribedToEventType()`、`P buildPayload(T)`、`AggregateMessageEnvelope<P> wrap(T, P)`；`handleEvent(T)` 已 final | 对外广播订阅者基类（≠ 事件订阅基类） |
-| `ITopicResolver` | `io.pragmatic.ddd.event.spi.ITopicResolver` | `Set<String> getAllTopics()`、`<T extends IDomainEvent> String resolveForType(Class<T>)`、`default <T extends IDomainEvent> String resolveForEvent(T, String)` | 主题路由端口；**自动装配不提供本 Bean**，须接入方声明 |
-| `ConfigurableTopicResolver` | `io.pragmatic.ddd.event.internal.defaults.ConfigurableTopicResolver` | `static builder()`：`.globalDefaultTopic(String)` / `.eventTopic(String className, String topic)` / `.eventTopic(Class<? extends IDomainEvent>, String topic)` / `.eventTopics(String topic, Class<? extends IDomainEvent>...)` / `.subscriberTopic(String className, String subscriber, String topic)` → `.build()`；`static fromSource(IConfigurationSource)`；`isExplicitlyConfigured(Class)` | 包在 `event.internal.defaults`；匹配键为事件**简单名**；四级优先级：订阅者级 → 事件级（精确）→ 批量分组 → 全局默认；`fromSource` 只支持 `default` / `event` / `subscriber` 三类键，批量分组只能走 Builder |
-| `AbstractMQEventManager` | `io.pragmatic.ddd.event.internal.manager.AbstractMQEventManager` | 子类实现 `initializeTopics(Set<String>)` / `sendMessage(SubscribeData, T, String)`；`protected initTopics()`；`protected diagnoseRouting()` | 多 topic 批量建通道 + 路由诊断；诊断仅对 `ConfigurableTopicResolver` 生效且只跑一次 |
+| `ITopicResolver` | `io.pragmatic.ddd.event.spi.ITopicResolver` | `Set<String> getAllTopics()`、`<T extends IDomainEvent> String resolveForType(Class<T>)`、`default <T extends IDomainEvent> String resolveForEvent(T, String subscriberCode)` | 主题路由端口；**自动装配不提供本 Bean**，须接入方声明；`subscriberCode` 是注册时的完整别名，订阅者级按 `{简单类名}#{subscriberCode}` 精确匹配 |
+| `ConfigurableTopicResolver` | `io.pragmatic.ddd.event.internal.defaults.ConfigurableTopicResolver` | **`implements ITopicResolver`**；`static builder()`：`.globalDefaultTopic(String)` / `.eventTopic(String className, String topic)` / `.eventTopic(Class<? extends IDomainEvent>, String topic)` / `.eventTopics(String topic, Class<? extends IDomainEvent>...)` / `.subscriberTopic(String className, String subscriber, String topic)` → `.build()`；**Builder 各链式方法均返回 Builder 自身**，`build()` 返回 `ConfigurableTopicResolver`；`static fromSource(IConfigurationSource)`；`isExplicitlyConfigured(Class)` | 包在 `event.internal.defaults`；匹配键为事件**简单名**；四级优先级：订阅者级 → 事件级（精确）→ 批量分组 → 全局默认；`subscriber` 传注册时的完整别名，按 `{简单名}#{subscriberCode}` 精确匹配；`fromSource` 只支持 `default` / `event` / `subscriber` 三类键，批量分组只能走 Builder |
+| `AbstractMQEventManager` | `io.pragmatic.ddd.event.internal.manager.AbstractMQEventManager` | 子类实现 `initializeTopics(Set<String>)` / `sendMessage(SubscribeData, T, String)`；`public <T extends IDomainEvent> void registerFanoutRoot(Class<T>)`；`protected initTopics()`；`protected diagnoseRouting()`；`protected String resolveDependAlias(String eventName, String subscriberAlias, String dependAlias)`；`protected void doRegister(String subscriberCode, ...)`；`protected boolean isInternalSubscriber(String alias)` | 多 topic 批量建通道 + 路由诊断 + 单根分发；诊断仅对 `ConfigurableTopicResolver` 生效且只跑一次；扇出根在 `initTopics()` 校验拓扑与分发 topic |
 
 ## 12. Outbox / 补偿 / 对账
 
@@ -228,7 +231,12 @@
 | `ConfigurationBinder` | `io.pragmatic.ddd.config.ConfigurationBinder` | `static <T> T bind(IConfigurationSource, String prefix, Class<T>)` / `bind(source, prefix, type, T defaults)` | 强类型绑定，kebab-case 键 |
 | `RocketMqConfiguration` | `io.pragmatic.ddd.rocketmq.RocketMqConfiguration` | `RocketMqConfiguration(IConfigurationContext)`；`RocketMqProperties config()`、`String nameServer()`、`String proxyAddr()` | **该类名是 `RocketMqConfiguration`**（无 `RocketMqConfig`） |
 | `RocketMqProperties` | `io.pragmatic.ddd.rocketmq.RocketMqProperties` | `static bind(IConfigurationSource)`（前缀 `pragmatic-ddd.event.rocketmq`）；链式 setter；字段 nameServer / proxyAddr / producerGroup / consumerGroup / retryTimesWhenSendFailed / sendMsgTimeout / maxReconsumeTimes 等 | `nameServer` 仅框架自建 Producer/Consumer 时需要 |
-| `RocketMqEventManager` / `RocketMqGrpcEventManager` | `io.pragmatic.ddd.rocketmq.{RocketMqEventManager, RocketMqGrpcEventManager}` | `RocketMqEventManager.builder().config(..).topicResolver(..).producer(..).orderManager(..).serializer(..).metrics(..).build()` | Remoting 与 gRPC(5.x) 两种实现 |
+| `Fastjson2EventSerializer` | `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer` | `public Fastjson2EventSerializer()`；实现 `IEventSerializer`（`serialize` / `deserialize`） | Outbox Relay 与事件管理器共用同一实例；勿自行 new 另一实现 |
+| `RocketMqEventManager` | `io.pragmatic.ddd.rocketmq.remoting.RocketMqEventManager` | `RocketMqEventManager.builder().config(..).topicResolver(..).producer(..).orderManager(..).serializer(..).metrics(..).build()`；各链式方法均返回 `Builder` 自身，`build()` 返回 `RocketMqEventManager` | Remoting（4.x / 5.x）；**包已从根包迁至 `.remoting`**；`build()` 仅强制 `config` + `topicResolver`，`producer` 可选（不注入则自建，此时 `nameServer` 必配） |
+| `RemotingConsumerSpec` | `io.pragmatic.ddd.rocketmq.remoting.RemotingConsumerSpec` | `record(String consumerGroup, Set<String> topics, Function<String, DefaultMQPushConsumer> consumerFactory, Integer maxReconsumeTimes)` | 构造期 `topics = Set.copyOf(topics)` |
+| `IRemotingConsumerSpecProvider` / `SharedRemotingConsumerSpecProvider` | `io.pragmatic.ddd.rocketmq.remoting.{IRemotingConsumerSpecProvider, SharedRemotingConsumerSpecProvider}` | `List<RemotingConsumerSpec> provide(Set<String> frameworkTopics, RocketMqProperties defaults)` | 缺省单消费组、单 Consumer 订阅全部框架内 topic |
+| `RocketMqGrpcEventManager` | `io.pragmatic.ddd.rocketmq.grpc.RocketMqGrpcEventManager` | `builder().config(..).topicResolver(..).consumerSpecProvider(..).producerConnection(..).producer(..).orderManager(..).serializer(..).metrics(..).build()`；各链式方法均返回 `Builder` 自身，`build()` 返回 `RocketMqGrpcEventManager` | gRPC（5.x + Proxy）；需 `rocketmq-client-java`（optional，不传递）；`build()` 仅强制 `config` + `topicResolver`，其余可选；自建 Producer 时 `proxyAddr` 必配 |
+| `ConsumerSpec` / `IConsumerSpecProvider` / `SharedConsumerSpecProvider` | `io.pragmatic.ddd.rocketmq.grpc.{ConsumerSpec, IConsumerSpecProvider, SharedConsumerSpecProvider}` | `record(String consumerGroup, Set<String> topics, ClientConfiguration clientConfiguration, Integer maxReconsumeTimes)`；`List<ConsumerSpec> provide(Set<String> frameworkTopics, RocketMqProperties defaults)`；`SharedConsumerSpecProvider` 为 `public` 类、无显式构造器（隐式 `public` 无参）；默认规格取 `defaults.consumerGroup` + `ClientConfiguration.setEndpoints(defaults.proxyAddr)` + `defaults.maxReconsumeTimes` | 一个 topic 至多归属一个 `ConsumerSpec`（不支持同应用广播）；`producerConnection(ClientConfiguration)` 用于自建 Producer 连接 |
 | `KafkaConfiguration` | `io.pragmatic.ddd.kafka.KafkaConfiguration` | `KafkaConfiguration(IConfigurationContext)`；`KafkaProperties config()` | 前缀 `pragmatic-ddd.event.kafka` |
 | `KafkaProperties` | `io.pragmatic.ddd.kafka.KafkaProperties` | record；`static withDefaults(String bootstrapServers, String group)`；派生方法 `attemptLimit()` / `inlineRetryTimes()` / `roundAttempts()` / `inlineRetryIntervalTable()` / `retryHopBackoffTable()` | 键 `pragmatic-ddd.event.kafka.*`（bootstrap-servers / group / max-reconsume / delayed-policy …） |
 | `KafkaEventManager` / `KafkaRedeliverRelay` | `io.pragmatic.ddd.kafka.{KafkaEventManager, KafkaRedeliverRelay}` | `KafkaEventManager.builder(KafkaProperties, ITopicResolver).serializer(..).build()` | 重投递中继承担延时 / 重试通道 |
@@ -242,7 +250,9 @@
 | `DddConfigurationAutoConfiguration` | 无条件 | `IConfigurationSource`（缺省 `EnvironmentConfigurationSource`） |
 | `DddTransactionAutoConfiguration` | `@ConditionalOnBean(PlatformTransactionManager)` | `TransactionOperations`（实现 `SpringTransactionOperations`） |
 | `DddMybatisTypeHandlerAutoConfiguration` | `@ConditionalOnBean(TypeHandlerDeclaration)` | `TypeHandlerContext`（见 §15） |
-| `DddRocketMqAutoConfiguration` | `pragmatic-ddd.event.bus=rocketmq`（**matchIfMissing=true**）+ `@ConditionalOnBean(ITopicResolver)` | `RocketMqProperties`、`IEventSerializer`（`Fastjson2EventSerializer`）、`IEventManager`（`destroyMethod=shutdown`） |
+| `DddRocketMqCommonAutoConfiguration` | `pragmatic-ddd.event.bus=rocketmq`（**matchIfMissing=true**）+ `@ConditionalOnClass({RocketMqProperties, IEventManager})` | `RocketMqProperties`、`IEventSerializer`（`Fastjson2EventSerializer`） |
+| `DddRocketMqAutoConfiguration` | 总线同上 + `@ConditionalOnBean(ITopicResolver)` + `pragmatic-ddd.event.rocketmq.protocol` 缺省或 `remoting` | `IEventManager`（Remoting，`destroyMethod=shutdown`）、`IRemotingConsumerSpecProvider`（缺省 `SharedRemotingConsumerSpecProvider`） |
+| `DddRocketMqGrpcAutoConfiguration` | 总线同上 + `@ConditionalOnClass(name="org.apache.rocketmq.client.apis.ClientServiceProvider")` + `@ConditionalOnBean(ITopicResolver)` + `protocol=grpc` | `IEventManager`（gRPC）、`IConsumerSpecProvider`（不传时框架自动 `new SharedConsumerSpecProvider()`） |
 | `DddKafkaAutoConfiguration` | `pragmatic-ddd.event.bus=kafka`（**必须显式配**）+ `@ConditionalOnBean(ITopicResolver)` | `KafkaProperties`、`IEventSerializer`、`IEventManager` |
 | `DddOutboxAutoConfiguration` | `@ConditionalOnClass({MybatisOutboxStore, SqlSessionTemplate})` + `@ConditionalOnBean({SqlSessionTemplate, TransactionOperations, IEventSerializer, IEventManager})` + `pragmatic-ddd.outbox.enabled`（默认 true） | `IOutboxStatementExecutor`、`IOutboxStore`、`ExecutorService`、`ScheduledExecutorService`、`EagerOutboxPublisher`、`OutboxRelay` |
 | `DddIdGeneratorAutoConfiguration` | `@ConditionalOnClass({DbSegmentAllocator, SqlSessionTemplate})` + `@ConditionalOnBean({SqlSessionTemplate, TransactionOperations})` | `IIdSegmentStatementExecutor`、`IIdSegmentAllocator`、`IdGeneratorRegistry` |
@@ -258,11 +268,11 @@
 | `DddOutboxProperties` / `DddCompensationProperties` | `io.pragmatic.ddd.springboot.outbox.DddOutboxProperties` / `io.pragmatic.ddd.springboot.compensation.DddCompensationProperties` | 属性绑定；`DddOutboxProperties.toRelayConfig()` |
 | `DddStartupLifecycle` | `io.pragmatic.ddd.springboot.lifecycle.DddStartupLifecycle` | 启动后统一 `start()` 事件管理器 |
 
-> ⚠️ **两个必知前置**：① `ITopicResolver` 不由自动装配提供，须接入方声明 Bean（通常 `ConfigurableTopicResolver`），缺它则 MQ 管理器整块静默不装配、启动不报错；② Outbox / 补偿 / ID 生成器连锁依赖 `TransactionOperations`，其装配顺序由 `afterName` 保证，不要手工调整 Import 顺序。
+> ⚠️ **三个必知前置**：① `ITopicResolver` 不由自动装配提供，须接入方声明 Bean（通常 `ConfigurableTopicResolver`），缺它则 MQ 管理器整块静默不装配、启动不报错；② Outbox / 补偿 / ID 生成器连锁依赖 `TransactionOperations`，其装配顺序由 `afterName` 保证，不要手工调整 Import 顺序；③ RocketMQ 协议由 `pragmatic-ddd.event.rocketmq.protocol` 决定（`remoting` 缺省 / `grpc`），gRPC 需要 classpath 存在 `rocketmq-client-java`（optional，不传递，接入方须显式引入）。
 
 ## 15. MyBatis TypeHandler 与方言
 
-> 签名依 `pragmatic-ddd-mybatis` / `pragmatic-ddd-spring-boot` 源码核验（2026-11-29 重验）。
+> 签名依 `pragmatic-ddd-mybatis` / `pragmatic-ddd-spring-boot` 源码核验（2026-12-02 重验）。
 
 | 类 / 接口 | 全限定 import | 关键成员（精确签名） |
 | --- | --- | --- |
@@ -294,7 +304,7 @@
 
 | 臆造符号 | 正确替代 |
 | --- | --- |
-| `RocketMqConfig` / `KafkaConfig`（配置门面） | `RocketMqConfiguration` / `KafkaConfiguration`（extends `AbstractConfiguration`，构造收 `IConfigurationContext`）；`documentation/core/configuration.md` 里的 `record RocketMqConfig` 是使用者自建示例，不可当框架类 import |
+| `RocketMqConfig` / `KafkaConfig`（框架配置类） | 框架无这两个类：配置载体是 `RocketMqProperties` / `KafkaProperties`；`RocketMqConfiguration` / `KafkaConfiguration` 是聚合配置门面（extends `AbstractConfiguration`，构造收 `IConfigurationContext`）。`documentation/core/configuration.md` 里的 `DemoMqConfig` 是使用者自建示例，不可当框架类 import |
 | `IEventStore` | 事件存储由 `IEventManager` 实现类承载，无独立 Store 接口 |
 | `BroadcastEvent` / `IBroadcast` | 广播由 `IBroadcastMessenger` + `AggregateMessageEnvelope` + `AbstractBroadcastSubscriber` 组成 |
 | `DomainEventPublisher` / `EventPublisher`（具体类） | 发布走 `IEventManager.publish(...)`（extends `IEventPublisher`） |

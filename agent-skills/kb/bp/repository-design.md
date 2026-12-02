@@ -33,7 +33,7 @@
 ## 3. 实现规范
 
 - 继承 `AbstractRepository` 覆写 `doInsert`/`doUpdate`/`doRemove`；`findById` 是父类查询方法（抽象方法），按需直接实现。
-- **乐观锁 CAS**：`doUpdate` 以 `version = oldVersion` 做 WHERE，`affected==0` 抛 `OptimisticLockingFailureException`；`oldVersion` 由 `findById` 从 DB 版列回填，不自建 version 字段。
+- **乐观锁 CAS**：`doUpdate` 以 `version = oldVersion` 做 WHERE，`affected==0` 抛 `org.springframework.dao.OptimisticLockingFailureException`（框架不提供该类；非 Spring 项目自定义同名异常）；`oldVersion` 由 `findById` 从 DB 版列回填，不自建 version 字段。
 - **子集合差量**：一对多用 `TrackedList<OrderItem, Long>` 四桶（基线 / 新增 / **更新** / 删除）；仓储消费 `getRemovedItems()` 发 DELETE、`getUpdatedItems()` + `getAppendedItems()` 发 upsert（模式二）或批量 UPDATE/INSERT（模式一），顺序 **DELETE → UPDATE → INSERT**；改一行发 UPDATE（`replace` / `alignWith`），**不重写 `created_at` / `created_by`**，不再 `remove(旧)+append(新)`；子实体推荐模式二（id 预生成）。
 - **删除先子后主**，避免孤儿行。
 - **删除必须走 `remove(aggregateRoot)`**（不直连 SQL）：钩子未触发则 `PURGE` 不产生，ES / Redis 副本长期残留，只能靠对账 `ORPHAN` 兜底。

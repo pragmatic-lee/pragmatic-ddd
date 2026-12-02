@@ -1,6 +1,6 @@
 # BP 卡：Outbox 链路装配（outbox-config）
 
-> 源：`documentation/best-practices/outbox-config.md` · 派生时间：2026-10-28 · 框架版本：2.1.0-SNAPSHOT
+> 源：`documentation/best-practices/outbox-config.md` · 派生时间：2026-12-02（源侧删除已不存在的 `OutboxConfig.java` 行号引用） · 框架版本：2.3.0-SNAPSHOT
 
 ## 1. 本质与边界
 

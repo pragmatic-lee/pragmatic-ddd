@@ -1,6 +1,7 @@
 # BP 卡：事件管理器装配与选择（event-manager-config）
 
-> 源：`documentation/best-practices/event-manager-config.md` · 派生时间：2026-10-18 · 框架版本：2.0.0
+> 源：`documentation/best-practices/event-manager-config.md` · 派生时间：2026-12-02（补单根分发对比行） · 框架版本：2.3.0-SNAPSHOT
+> **版本边界**：`registerFanoutRoot` 属 `2.3.0` 新增；使用已发布 `2.2.0` 坐标时不可用。
 
 ## 1. 本质与定位
 
@@ -21,6 +22,7 @@
 | 投递 | 跨实例/跨模块可靠 | 仅本进程，异步线程池 |
 | 持久化 | broker 持久化，至少一次 | **纯内存，进程崩溃丢事件** |
 | 重试/死信 | 支持 `RECONSUME`/`%DLQ%` | 进程内重试，崩溃即丢 |
+| 单根分发 `registerFanoutRoot` | 生效：写路径压缩为 1 条分发消息，消费端扇出 | no-op + WARN：仍对每个根订阅者投递 |
 | 适用 | 多实例、关键链路、跨模块 | 单实例、本地开发、可容忍丢失 |
 
 > ⚠️ **数据丢失风险**：`ThreadPoolEventManager` 基于内存队列（`LinkedBlockingQueue` + `ScheduledThreadPoolExecutor`），进程崩溃/停机时队列中未消费与在途事件全部丢失。不用它做关键业务跨模块可靠投递。

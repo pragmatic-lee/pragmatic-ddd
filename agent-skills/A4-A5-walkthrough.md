@@ -24,6 +24,11 @@
   - [7.10 待补（Tier-3 微缺口，可选）](#710-待补tier-3-微缺口可选)
   - [7.11 KB 内部不一致：硬约束 6 与 verbatim Order.java 冲突](#711-kb-内部不一致硬约束-6-与-verbatim-orderjava-冲突)
   - [7.12 KB 覆盖缺口：verbatim 只有 1 个，不足以支撑零上下文生成](#712-kb-覆盖缺口verbatim-只有-1-个不足以支撑零上下文生成)
+- [8. A7 零上下文实验（KB v3.8，2026-12-02）](#8-a7-零上下文实验kb-v382026-12-02)
+  - [8.1 实验设计](#81-实验设计)
+  - [8.2 轮次与结果](#82-轮次与结果)
+  - [8.3 飞轮修复明细](#83-飞轮修复明细)
+  - [8.4 结论与边界](#84-结论与边界)
 
 > 本文件是 [路线图 §8](./design/ai/ai-implementation-roadmap.md) 中 **A4 / A5** 两项验证的**操作级走查方案**，配合 [agent-skills/README.md §6 验证方法](./README.md) 使用。
 > 按项目纪律：**只产出文档与走查记录，不擅自改框架 / Skills / KB 代码**；走查中暴露的偏差，先记录，再回写对应文档（§6）。
@@ -434,7 +439,58 @@ v3 的 `Coupon(CouponInitData, Long)` **签名有 ID**、构造内也 `setEntity
 
 ---
 
+## 8. A7 零上下文实验（KB v3.8，2026-12-02）
+
+### 8.1 实验设计
+
+**目的**：验证 KB v3.8 对 2.3.0 新增能力是否自足——单根分发（`registerFanoutRoot`）、`TrackedList` 四桶消费、RocketMQ 协议子包（`remoting` / `grpc`）与消费规格 SPI。
+
+**纪律**：
+- 生成者为**全新 stateless 子 agent**（code-explorer，无写入权限、无本会话历史）；
+- 只允许读 `agent-skills/kb/api-contract.md`、`hard-constraints.md`、`bp/{repository-design,aggregate-database-design,event-subscriber-pattern,rocketmq-config,event-manager-config}.md` 与 `ddd-infra-config/SKILL.md`、`ddd-aggregate-extend/SKILL.md`；
+- **明令禁读** `pragmatic-ddd-*/src/**`、`examples/**`、`documentation/**`、`docs/**`、`/tmp` 基线源码、`_manifest.json`；
+- 注入「已确定的领域契约」（Order / OrderItem / OrderStatus / 两个事件 / 三个已编译处理器），**不注入任何框架基类签名**；
+- 基线工程（`pom.xml` + 7 个领域类）由评审者预置并先编译通过；生成者为 4 个目标文件，回传 `===FILE:…===` 块，评审者仅作抄写员落盘；
+- 生成物放仓库外 `/tmp/a7-kb38`，依赖本地 `mvn install` 的 `2.3.0-SNAPSHOT`，执行 `mvn -o -q compile`。
+
+**生成文件**：`OrderRepository`、`OrderEventSubscriberRegistry`、`OrderEventTopicConfig`、`RocketMqManagerFactory`。
+
+### 8.2 轮次与结果
+
+| 轮次 | 编译 | `[KB缺口]` | 主要缺口（真缺口 → 修复） |
+| --- | --- | --- | --- |
+| 1 | EXIT=0 | 8 条 | `AbstractRepository` / `TrackedList` 签名只有名字无返回类型；`OptimisticLockingFailureException` 无归属；`Fastjson2EventSerializer` 无 FQCN；gRPC builder 必填项不明 |
+| 2 | EXIT=0 | 5 条 | `subscriberTopic` 的 subscriber 参数口径（完整别名 vs 短名） |
+| 3 | EXIT=0 | 5 条 | KB 跟踪 2.3.0 但未给 `2.3.0-SNAPSHOT` 依赖坐标口径 |
+| 4 | EXIT=0 | 5 条 | `AbstractRepository` 构造器、builder 链式返回类型、默认消费规格取值来源 |
+| 5 | EXIT=0 | 5 条 | `IRepository.currentVersion` 返回类型、`ConfigurableTopicResolver.Builder` 链式返回类型 |
+| 6 | EXIT=0 | 3 条 | `ConfigurableTopicResolver implements ITopicResolver` 未明写；乐观锁异常所在制品（`spring-tx`） |
+| 7 | **EXIT=0** | **无** | — |
+
+### 8.3 飞轮修复明细
+
+仅改 KB（未改框架源码、未改 Skill 绕过）：
+
+1. `api-contract.md` §8：`IRepository` / `AbstractRepository` / `TrackedList` 补精确签名（返回类型、`default` 方法、隐式无参构造、无 `doFindById` 钩子）。
+2. `api-contract.md` §8：明确框架**不提供**乐观锁异常，Spring 用 `org.springframework.dao.OptimisticLockingFailureException`（制品 `spring-tx`），非 Spring 自定义。
+3. `api-contract.md` §13：补 `Fastjson2EventSerializer` FQCN 与构造；明确两个管理器的 `build()` 仅强制 `config` + `topicResolver`，链式方法返回 `Builder`；gRPC 默认规格取 `consumerGroup` + `proxyAddr` + `maxReconsumeTimes`。
+4. `api-contract.md` §0：补 `2.3.0-SNAPSHOT` 依赖坐标口径（与 2.2.0 不可混用）。
+5. `api-contract.md` §11：`ITopicResolver.resolveForEvent` 的 `subscriberCode` 为注册时完整别名，按 `{简单名}#{subscriberCode}` 精确匹配；`ConfigurableTopicResolver` 明写 `implements ITopicResolver`。
+6. `bp/rocketmq-config.md`：补 `subscriberTopic` 第二参数为完整别名、非短名/子串。
+7. `bp/repository-design.md`：乐观锁异常补 Spring 全限定名与“框架不提供”说明。
+
+### 8.4 结论与边界
+
+**Verdict：通过。** 第 7 轮零上下文 agent 的 4 个文件 `mvn -o -q compile` **EXIT=0**，`[KB缺口]` 为**无**；前 6 轮的缺口均按 Tier-1 / Tier-2 在 KB 内闭合，未触碰框架源码。
+
+**实验边界（如实声明）**：
+- 本轮零上下文产出为 4 个文件（repository / registry / topic config / manager factory）；基线 `pom.xml` 与 7 个领域类为评审者预置，不计入零上下文产出。
+- 仅验证**编译期** API 正确性；扇出拓扑、CAS 冲突、消费分组等**运行期语义未实测**（无 broker / DB）。
+- 表名与标识模式（模式一/二）属领域设计决策，生成者仅以 TODO 并列标注，不计为 KB 缺口。
+
+---
+
 > **版本**：v1.2-draft
-> **状态**：A4/A5 结论已回填 §6；§7 零上下文实验证伪原 A5 的 KB 自足性；§7.5 修 Tier-1（import）；§7.6 重跑证 KB v1.1 仍不足（Tier-2 方法签名缺口）；§7.8 二次飞轮已钉死 api-contract 精确签名；§7.9 重跑：零上下文 agent 生成的 Tier-2 易错 5 文件全对、[KB缺口] 为空，v3 整体 mvn compile EXIT=0，路线图标硬标准基本成立；仅余 Tier-3 包惯例微缺口（§7.10，可选）
-> **适用框架版本**：2.0.0
+> **状态**：A4/A5 结论已回填 §6；§7 零上下文实验证伪原 A5 的 KB 自足性；§7.5 修 Tier-1（import）；§7.6 重跑证 KB v1.1 仍不足（Tier-2 方法签名缺口）；§7.8 二次飞轮已钉死 api-contract 精确签名；§7.9 重跑：零上下文 agent 生成的 Tier-2 易错 5 文件全对、[KB缺口] 为空，v3 整体 mvn compile EXIT=0；§8 对 KB v3.8（2.3.0 扇出根 / 四桶 / RocketMQ 协议分包）执行 7 轮零上下文实验，第 7 轮 `[KB缺口]` 无、`mvn compile` EXIT=0
+> **适用框架版本**：2.0.0（§8 为 2.3.0-SNAPSHOT）
 > **上游**：[AI 能力实施路线图 §8](./design/ai/ai-implementation-roadmap.md) · [聚合生成器落地设计 §6](./design/ai/aggregate-generator-landing-design.md) · [agent-skills/README.md §6](./README.md)

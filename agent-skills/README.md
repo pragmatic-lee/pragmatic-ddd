@@ -132,7 +132,7 @@ agent-skills/
 
 ---
 
-> **版本**：v2.8（KB v3.5：TrackedList 四桶（改一行发 UPDATE、审计字段不重写、仓储必须消费 updated 桶）+ 读投影模板重排为「查询清单 → 读服务 → 投影与条件 → 读源与存储 → 数据同步 → 一致性与兜底」与四个可读性装置；其余同 v2.6（新增 `bp.multi-module-layout`（分层多模块分包：按层拆分 + 模块依赖矩阵 + 同根包 → 模块映射 + 跨 jar 装配契约）；`hard-constraints` 约束 9 升级为源码级 + 模块 pom 级双检并新增约束 18；36 张 bp 卡，共 38 张；派生自 documentation/best-practices/ 与 pragmatic-ddd 源码 + pom）
+> **版本**：v2.8（KB v3.8：单根分发（扇出根 `registerFanoutRoot`：先于首个订阅者、保留别名 `_root_` / `__dispatch__`、仅 MQ 生效、启动期校验拓扑与分发 topic）入 `bp.event-subscriber-pattern` / `bp.event-manager-config` / `bp.rocketmq-config` / `bp.kafka-config`，`hard-constraints` 新增按需约束 19；`api-contract` 同步 RocketMQ 协议子包（`remoting` / `grpc`）与 6 个消费规格 SPI、自动装配 Common / Remoting / gRPC 三块与 `protocol` 开关；`bp.aggregate-database-design` 同步 TrackedList 四桶；**A7 零上下文实验通过**（4 文件 `mvn compile` EXIT=0、`[KB缺口]` 无）；36 张 bp 卡，共 38 张；派生自 documentation/best-practices/ 与 pragmatic-ddd 源码 + pom）
 > **状态**：草稿，待按路线图 §8 验收走查；KB 已解耦示例工程依赖，第三方可独立使用
-> **适用框架版本**：2.1.0（以 `kb/_manifest.json` 的 `framework_version` 为单一权威）
+> **适用框架版本**：2.3.0-SNAPSHOT（KB 跟踪 main；Maven 消费坐标仍取已发布 2.2.0，2.3.0 新增符号在 2.2.0 下不可用，见 `kb/api-contract.md` §0；以 `kb/_manifest.json` 的 `framework_version` 为单一权威）
 > **上游**：[AI 能力实施路线图](../docs/design/ai/ai-implementation-roadmap.md) · [聚合生成器落地设计](./design/ai/aggregate-generator-landing-design.md)

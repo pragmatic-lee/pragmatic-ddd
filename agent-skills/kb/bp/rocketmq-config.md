@@ -1,6 +1,7 @@
 # BP 卡：RocketMQ 配置设计原则（rocketmq-config）
 
-> 源：`documentation/best-practices/rocketmq-config.md` · 派生时间：2026-11-29 · 框架版本：2.2.0
+> 源：`documentation/best-practices/rocketmq-config.md` · 派生时间：2026-12-02（补单根分发） · 框架版本：2.3.0-SNAPSHOT
+> **版本边界**：`registerFanoutRoot`、RocketMQ 协议子包（`remoting` / `grpc`）与 `protocol` 开关属 `2.3.0` 新增；使用已发布 `2.2.0` 坐标时不可用（包路径见 `../api-contract.md`）。
 
 ## 1. 本质与定位
 
@@ -86,7 +87,9 @@ ConfigurableTopicResolver.builder()
         .build();
 ```
 
-四级优先级（高 → 低）：订阅者级 `subscriberTopic(className, subscriber, topic)` → 事件级 `eventTopic(className|Class, topic)` → 批量分组 `eventTopics(topic, Class...)` → 全局默认。键为事件**简单名**。同一事件进两个**不同 topic** 分组 → 构建抛 `IllegalStateException`（同 topic 幂等）；分组与精确共存时精确胜（不报错）；批量分组只能走 Builder（`fromSource` 仅支持 default / event / subscriber）。`initTopics()` 打印事件 → topic 概览并点名未配置 / 无 topic 的事件。
+四级优先级（高 → 低）：订阅者级 `subscriberTopic(className, subscriber, topic)` → 事件级 `eventTopic(className|Class, topic)` → 批量分组 `eventTopics(topic, Class...)` → 全局默认。键为事件**简单名**。同一事件进两个**不同 topic** 分组 → 构建抛 `IllegalStateException`（同 topic 幂等）；分组与精确共存时精确胜（不报错）；批量分组只能走 Builder（`fromSource` 仅支持 default / event / subscriber）。`initTopics()` 打印事件 → topic 概览（声明扇出根的事件带 `[SINGLE_ROOT]` 标记）与扇出拓扑，并点名未配置 / 无 topic 的事件。
+
+> `subscriberTopic` 的第二个参数是 `registerSubscriber` 时使用的 **subscriberCode（完整别名）**，框架按 `{事件简单名}#{subscriberCode}` 精确匹配；传短名、类名或子串都不会命中。
 
 所有聚合共用一个 resolver。
 
@@ -102,6 +105,22 @@ public class OrderEventSubscriberRegistry {
 ```
 
 事件发到哪个 topic 由应用级 `topicResolver` 决定；订阅登记由各聚合注册表承担（落地见 `projection-design.md`）。
+
+### 4.1 单根分发：按需压恒定写路径
+
+聚合若希望某事件的 MQ 写消息条数与订阅者数量无关，可在该事件**第一个订阅者之前**声明扇出根：
+
+```java
+public OrderEventSubscriberRegistry(IEventRegistry evtManager,
+                                    OrderPaidSmsNotifyHandle smsNotify,
+                                    OrderPaidPointsGrantHandle pointsGrant) {
+    evtManager.registerFanoutRoot(OrderPaidEvent.class);
+    evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, smsNotify);
+    evtManager.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, pointsGrant);
+}
+```
+
+声明后 `publish(OrderPaidEvent)` 只发一条 `__dispatch__` 分发消息，由消费端扇出到各订阅者；未声明的事件保持原有「每根订阅者一条消息」的行为。`__dispatch__` / `_root_` 是保留别名，业务不得占用。启动期 `initTopics()` 校验扇出拓扑与分发 topic，失败即 fail-fast。
 
 ## 5. 配置项与约定
 
@@ -125,6 +144,8 @@ public class OrderEventSubscriberRegistry {
 - `consumer-group` 禁止与 topic 同名（rebalance 抢队列）。
 - 同一消费组只创建一个 Consumer 并订阅全部 topic；禁止按 topic 拆分同组 Consumer（Remoting 启动失败 / gRPC 订阅关系不一致）。
 - Producer 生命周期只一处回收：自建时随管理器 `shutdown`，外注入时用 `@Bean(destroyMethod="shutdown")` + `externalProducer` 守卫。
+- `registerFanoutRoot` 必须在首个订阅者之前：只作用于声明过的事件，重复调用幂等；事后补声明抛 `IllegalStateException`。
+- 扇出根的分发 topic 必须可解析：`initTopics()` 校验根拓扑（恰为 `__dispatch__`）与 `resolveForType` 结果，任一不满足即 fail-fast；无业务后继输出空扇出告警。
 
 ## 7. 常见反模式
 
@@ -137,6 +158,8 @@ public class OrderEventSubscriberRegistry {
 | 写成 `RocketMqConfig`（类名不存在） | `RocketMqProperties.bind(source)` / `RocketMqConfiguration` |
 | 同一 topic 逐事件写 `eventTopic` | `eventTopics(topic, Class...)` 一行批量登记 |
 | 把同一事件登记到两个不同 topic 的分组 | 保留一条分组，差异用 `eventTopic` 精确覆盖 |
+| 在第一个订阅者之后才声明扇出根 | `registerFanoutRoot` 放到该事件所有订阅者之前 |
+| 业务订阅者用 `__dispatch__` / `_root_` 作别名 | 保留别名仅供框架内部使用 |
 | 漏掉就绪后 `start()` | `ApplicationRunner` 调 `start()` |
 | 自 new `Fastjson2EventSerializer` | 复用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer` |
 | `consumer-group` 与 topic 同名 | 区分命名 |

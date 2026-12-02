@@ -1,6 +1,7 @@
 # BP 卡：Kafka 配置设计原则（kafka-config）
 
-> 源：`documentation/best-practices/kafka-config.md` · 派生时间：2026-11-29 · 框架版本：2.2.0
+> 源：`documentation/best-practices/kafka-config.md` · 派生时间：2026-12-02（补单根分发） · 框架版本：2.3.0-SNAPSHOT
+> **版本边界**：`registerFanoutRoot` 属 `2.3.0` 新增；使用已发布 `2.2.0` 坐标时不可用。
 
 ## 1. 本质与定位
 
@@ -69,7 +70,7 @@ public class OrderEventTopicConfig {
 }
 ```
 
-按事件 / 订阅者分流与 RocketMQ 一致（四级优先级：订阅者级 → 事件级精确 → 批量分组 → 全局默认；键为事件**简单名**；批量分组只能走 Builder）。
+按事件 / 订阅者分流与 RocketMQ 一致（四级优先级：订阅者级 → 事件级精确 → 批量分组 → 全局默认；键为事件**简单名**；批量分组只能走 Builder）。`initTopics()` 打印事件 → topic 概览（声明扇出根的事件带 `[SINGLE_ROOT]` 标记）、扇出拓扑与空扇出告警；`KafkaEventManager` 继承 core `AbstractMQEventManager`，单根分发能力与校验和 RocketMQ 一致。
 
 ## 4. 聚合侧接入（只注册订阅）
 
@@ -120,6 +121,7 @@ public class OrderEventSubscriberRegistry {
 - `KafkaConfig` 与 `RocketMQConfig` 互斥：靠 `@ConditionalOnProperty` 切换，否则两个 `IEventManager` Bean 事件发向两处。
 - `enable.auto.commit` 由框架强制 `false`（位移由消费成功后分区级 `commitSync` 提交，禁止覆盖为 true，破坏重试/死信语义）。
 - DLQ/重试 topic 由框架按后缀自动建逻辑 topic，只需配置后缀。
+- **`registerFanoutRoot` 必须在首个订阅者之前**：且仅对声明过的事件生效，重复调用幂等；启动期校验扇出拓扑与分发 topic，破坏即 fail-fast。
 
 ## 8. 常见反模式
 
@@ -132,6 +134,7 @@ public class OrderEventSubscriberRegistry {
 | 手动声明 `KafkaRedeliverRelay` Bean | 由 `KafkaEventManager.start()` 依配置自动创建 |
 | `enable.auto.commit` 覆盖为 true | 保留框架默认 `false` |
 | `bootstrap-servers` 写死生产地址 | 经 `environment.getProperty` 注入 |
+| 在第一个订阅者之后才声明扇出根 | `registerFanoutRoot` 放到该事件所有订阅者之前 |
 
 ## 9. 被读于
 

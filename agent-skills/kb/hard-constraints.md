@@ -1,7 +1,7 @@
 # 防跑偏硬约束（Hard Constraints）
 
 > 源：`documentation/best-practices/` 下各篇——`aggregate-structure.md`（约束 15：包落点判据）、`aggregate-identification.md`（约束 13：跨聚合只持 ID）、`enum-value.md`（E1~E3 枚举基础类型）、`aggregate-evolution-design.md` 与 `order-rule-pattern.md`（旧快照机制）、`registry-design.md`（注册表 public / INSTANCE）、`event-modeling.md`（事件过去式 / buildEvent）、`aggregate-design.md`（聚合根规范 / 零基础设施依赖）、`application-collaboration.md`（约束 10 / 11 / 16：应用服务落点与注入白名单）、`event-subscriber-pattern.md`（约束 17：订阅三要素与同聚合绑定）、`projection-design.md`（E4：投影领域类型边界）、`multi-module-layout.md`（约束 18：模块依赖方向；约束 9 的模块级双检）。本卡为上述篇章的集中蒸馏清单，供 S4 自检与 S7 评审逐条核对。
-> 派生时间：2026-11-17（新增约束 18 与约束 9 双检；源登记 13 篇） · 框架版本：2.1.0
+> 派生时间：2026-12-02（新增约束 19：单根分发按需约束；源登记 13 篇） · 框架版本：2.3.0-SNAPSHOT
 > **用途**：S4 生成后自检逐条核对；S7 评审逐条检查。任一条不满足即修正后重新核对。
 
 ## 通用红线（所有聚合代码通用）
@@ -26,6 +26,7 @@
 | 16 | 应用服务落点与注入白名单：`{Agg}WriteService` / `{Agg}ReadService` 落 `application/{agg}/` **根层**，不进 `service/`；`service/` 只放实现 `@DomainService` 契约的类；两服务互不注入；写侧不注入投影源 / `Projector` / `Reducer` / ES·Redis 客户端，读侧不注入写仓储 / `IEventManager` / Updater / `WriteService` | 目录语义失效；读写边界消失，读路径可发事件或改聚合，污染写一致性 |
 | 17 | 订阅三要素齐备与同聚合绑定：①契约（`I{X}Handle` + `@DomainService(EVENT_SUBSCRIBER, targetName=事件简单类名)`）②实现（`application/{agg}/service/`，注解按 category）③ `subscriber/` 注册行，三者缺一即不成立；`subscriber/` 只放 `{Agg}EventSubscriberRegistry`；注册表只登记本聚合 `domain/{agg}/event/` 的事件与本聚合实现 | 框架不扫 `@Component`，缺注册行启动零报错、事件静默无人消费；注册表越界则退化成跨聚合总线，聚合边界失效 |
 | 18 | 分层多模块工程的模块依赖方向按 `bp/multi-module-layout.md` 依赖矩阵：`{app}-application` 与 `{app}-controller` 不得依赖 `{app}-infrastructure`；`{app}-infrastructure` 不得依赖 `{app}-application`；`{app}-domain` 不依赖任何本方模块；仅 `{app}-bootstrap` 可同时依赖 controller 与 infrastructure，且其内不得出现业务类 / `@Configuration` | 依赖倒置退化为包级约定，模块拆分失去意义 |
+| 19 | **仅当使用单根分发（扇出根）时**：`registerFanoutRoot(事件类)` 必须早于该事件第一个 `registerSubscriber`；`_root_` / `__dispatch__` 为保留别名，业务不得占用；仅 MQ 管理器生效（本地 `ThreadPoolEventManager` 为 no-op + WARN）；扇出拓扑与分发 topic 由 `initTopics()` 校验，破坏即 fail-fast | 启动期抛 `IllegalStateException` / `IllegalArgumentException`；本地验证结论与 MQ 不符；无业务后继时白发分发消息 |
 
 > **约束 6 判定方法**：看**工厂调用构造时传入的 ID 实参**是否为 null（**不看构造签名**——签名有 ID 也可能被传 null）。
 > - 工厂 `create` 传入**真实 ID**（构造内已 `setEntityId`，构造期 ID 非 null）→ **情形 ①**，可直接 `collectEvent(XxxEvent.buildEvent(this))`。
@@ -38,8 +39,10 @@
 > - **存量降级**：本条只对新建类 / 本轮新增类判阻断；存量类位置不符 → 评审记建议项（Advisory）不阻断，项目长期保留现状时记入该项目判决名单 `accepted.md`。
 
 > **约束 16 判定方法**：看类声明的实现接口 + 所在包（双条件），不看类名后缀 `Service`；再看构造器参数类型——写侧出现 `*Source` / `*Projector` / `*Reducer` / `*Client` 即违规，读侧出现 `IEventManager` / Updater / 写仓储 / `*WriteService` 即违规。
->
+
 > **约束 17 判定方法**：三要素交叉对齐——有契约无注册、有注册无实现、注册的 `Class<T>` 与 `IHandle<T>` 的 `T` 不一致，三者均判违规；再核事件包是否在本聚合 `domain/{agg}/event/`、实现包是否在本聚合 `application/{agg}/service/`，跨聚合即违规。
+>
+> **约束 19 适用性**：仅当注册表出现 `registerFanoutRoot(...)` 时才逐条核对；未使用单根分发的项目不判阻断。扇出根是**按事件**声明的，同一个注册表内其它事件不受影响。
 >
 > **约束 18 判定方法**：读各模块 `pom.xml` 的 `<dependencies>`（含 parent 继承），**不看包名**；单模块工程跳过本条。白名单例外不算违规：`controller → domain`（Projection 类型在领域层）、`bootstrap → controller + infrastructure`（结构性必需）。
 
