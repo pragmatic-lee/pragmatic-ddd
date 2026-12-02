@@ -71,14 +71,14 @@ public interface IConfigurationSource {
 
 ```java
 MapConfigurationSource source = new MapConfigurationSource()
-        .put("rocketmq.name-server", "127.0.0.1:9876")
-        .put("rocketmq.producer-group", "ORDER_PRODUCER")
-        .put("rocketmq.send-msg-timeout", "5000");
+        .put("pragmatic-ddd.event.rocketmq.name-server", "127.0.0.1:9876")
+        .put("pragmatic-ddd.event.rocketmq.producer-group", "ORDER_PRODUCER")
+        .put("pragmatic-ddd.event.rocketmq.send-msg-timeout", "5000");
 
 // 读取
-String nameServer = source.getString("rocketmq.name-server", "localhost");
-int timeout = source.get("rocketmq.send-msg-timeout", Integer.class, 3000);
-boolean exists = source.contains("rocketmq.name-server");
+String nameServer = source.getString("pragmatic-ddd.event.rocketmq.name-server", "localhost");
+int timeout = source.get("pragmatic-ddd.event.rocketmq.send-msg-timeout", Integer.class, 3000);
+boolean exists = source.contains("pragmatic-ddd.event.rocketmq.name-server");
 ```
 
 > 适配 Spring Environment：在 Spring Boot 项目中实现 `IConfigurationSource` 委托给 `Environment` 的 `getProperty` 即可，框架不强制耦合 Spring。
@@ -92,14 +92,14 @@ boolean exists = source.contains("rocketmq.name-server");
 `defaults` 传 `null` 时，record 字段缺失即视为必填。键名按 `{prefix}.{kebab-case 组件名}` 读取。
 
 ```java
-public record RocketMqConfig(
+public record DemoMqConfig(
         String nameServer,
         String proxyAddr,
         int retryTimesWhenSendFailed,
         int sendMsgTimeout) { }
 
-// 配置项：rocketmq.name-server / rocketmq.proxy-addr / rocketmq.retry-times-when-send-failed / rocketmq.send-msg-timeout
-RocketMqConfig config = ConfigurationBinder.bind(source, "rocketmq", RocketMqConfig.class);
+// 配置项：demo-mq.name-server / demo-mq.proxy-addr / demo-mq.retry-times-when-send-failed / demo-mq.send-msg-timeout
+DemoMqConfig config = ConfigurationBinder.bind(source, "demo-mq", DemoMqConfig.class);
 ```
 
 > kebab-case 自动映射：`ConfigurationBinder` 将驼峰属性名转为 kebab-case（小写连字符），如 `sendMsgTimeout` → `send-msg-timeout`，与配置文件短横线风格一致。
@@ -109,8 +109,8 @@ RocketMqConfig config = ConfigurationBinder.bind(source, "rocketmq", RocketMqCon
 `defaults` 非 `null` 时，缺失字段取 `defaults` 同名字段作为兜底值：
 
 ```java
-RocketMqConfig defaults = new RocketMqConfig("localhost", null, 3, 3000);
-RocketMqConfig config = ConfigurationBinder.bind(source, "rocketmq", RocketMqConfig.class, defaults);
+DemoMqConfig defaults = new DemoMqConfig("localhost", null, 3, 3000);
+DemoMqConfig config = ConfigurationBinder.bind(source, "demo-mq", DemoMqConfig.class, defaults);
 ```
 
 #### 绑定 POJO
@@ -307,8 +307,8 @@ OrderConfiguration config = new OrderConfiguration(context);
 
 ```java
 // RocketMQ 配置（pragmatic-ddd-rocketmq 模块）
-RocketMqConfig config = RocketMqConfig.bind(source);
-// 等价于 ConfigurationBinder.bind(source, "rocketmq", RocketMqConfig.class)
+RocketMqProperties config = RocketMqProperties.bind(source);
+// 等价于 ConfigurationBinder.bind(source, "pragmatic-ddd.event.rocketmq", RocketMqProperties.class)
 
 // 本地事件管理器配置（pragmatic-ddd-core 模块）
 LocalEventManagerConfig config = LocalEventManagerConfig.bind(source);
@@ -360,8 +360,8 @@ RuntimeException
 | --- | --- | --- |
 | 配置源接口 | 固定 `IConfigurationSource`（不按后端拆分接口） | `IConfigurationSource` |
 | 配置源实现类 | `{后端}ConfigurationSource` | `MapConfigurationSource`、`EnvironmentConfigurationSource`（`springboot.bridge`） |
-| 绑定配置类（record/POJO） | `{模块}Properties` / `{模块}Config` | `RocketMqProperties`、`KafkaProperties`、`MybatisConfig` |
-| 配置键 | kebab-case，小写下划线连字符，按模块前缀分组 | `rocketmq.name-server`、`order.max-retry` |
+| 绑定配置类（record/POJO） | `{模块}Properties` / `{模块}Config` | `RocketMqProperties`、`KafkaProperties`、`LocalEventManagerConfig` |
+| 配置键 | kebab-case，小写下划线连字符，按模块前缀分组 | `pragmatic-ddd.event.rocketmq.name-server`、`order.max-retry` |
 | 特性键 | `feature.{语义}` | `feature.new-pricing` |
 | 白名单键 | `{featureKey}.allow.{dimension}` | `feature.beta-api.allow.userId` |
 | 特性开关接口 | `I{语义}FeatureToggle` / 通用 `IFeatureToggle` | `IFeatureToggle` |
@@ -369,7 +369,7 @@ RuntimeException
 | 门面配置子类 | `{聚合/模块}Configuration`（继承 `AbstractConfiguration`） | `OrderConfiguration` |
 | 语义读取方法 | `get{语义}` / `is{语义}Enabled` | `getExternalOrderUrl`、`isNewPricingEnabled` |
 
-> ⚠️ **重要约束**：配置键一律使用 kebab-case（`rocketmq.name-server`），与 `ConfigurationBinder` 的驼峰→短横线自动映射保持一致；若手写键名使用驼峰（如 `nameServer`），绑定将因找不到对应 kebab-case 键而触发必填缺失异常。
+> ⚠️ **重要约束**：配置键一律使用 kebab-case（`pragmatic-ddd.event.rocketmq.name-server`），与 `ConfigurationBinder` 的驼峰→短横线自动映射保持一致；若手写键名使用驼峰（如 `nameServer`），绑定将因找不到对应 kebab-case 键而触发必填缺失异常。
 
 **下一步阅读**
 

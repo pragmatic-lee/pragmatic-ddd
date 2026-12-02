@@ -27,17 +27,22 @@
 
 ```text
 pragmatic-ddd-rocketmq
-  ├── RocketMqConfig            (统一配置; bind 前缀 rocketmq)
+  ├── RocketMqProperties        (统一配置; bind 前缀 pragmatic-ddd.event.rocketmq)
   ├── RocketMqConfiguration     (聚合配置门面, 基于 IConfigurationContext)
   ├── Fastjson2EventSerializer  (实现 core IEventSerializer; 默认序列化器)
-  ├── RocketMqEventManager      (Remoting; extends AbstractMQEventManager)
-  │     └── builder().config().topicResolver().producer().orderManager().serializer().metrics().build()
-  ├── RocketMqGrpcEventManager  (gRPC; extends AbstractMQEventManager)
-  │     └── builder().config().topicResolver().consumerSpecProvider().producerConnection().producer()
-  │                   .orderManager().serializer().metrics().build()
-  ├── ConsumerSpec              (gRPC 消费规格: group + topics + ClientConfiguration + maxReconsumeTimes)
-  ├── IConsumerSpecProvider     (gRPC 分组策略 SPI)
-  └── SharedConsumerSpecProvider(默认策略: 单消费组、单 Consumer 订阅全部框架内 topic)
+  ├── grpc/                     (gRPC 协议专属)
+  │   ├── RocketMqGrpcEventManager  (extends AbstractMQEventManager)
+  │   │     └── builder().config().topicResolver().consumerSpecProvider().producerConnection().producer()
+  │   │                   .orderManager().serializer().metrics().build()
+  │   ├── ConsumerSpec              (消费规格: group + topics + ClientConfiguration + maxReconsumeTimes)
+  │   ├── IConsumerSpecProvider     (分组策略 SPI)
+  │   └── SharedConsumerSpecProvider(默认策略: 单消费组、单 Consumer 订阅全部框架内 topic)
+  └── remoting/                 (Remoting 协议专属)
+      ├── RocketMqEventManager      (extends AbstractMQEventManager)
+      │     └── builder().config().topicResolver().producer().orderManager().serializer().metrics().build()
+      ├── RemotingConsumerSpec      (消费规格: group + topics + consumerFactory + maxReconsumeTimes)
+      ├── IRemotingConsumerSpecProvider (分组策略 SPI)
+      └── SharedRemotingConsumerSpecProvider (默认策略: 单消费组、单 Consumer 订阅全部框架内 topic)
 
 依赖 core 端口（io.pragmatic.ddd.event.spi）：
   IEventManager / IEventSerializer / ITopicResolver / IEventMetrics / ISubscriberOrderManager
@@ -60,13 +65,13 @@ pragmatic-ddd-rocketmq
 
 ## 2. 核心概念详解
 
-### 2.1 统一配置 RocketMqConfig
+### 2.1 统一配置 RocketMqProperties
 
-`RocketMqConfig` 是两种管理器的统一配置入口。两种构建方式：
+`RocketMqProperties` 是两种管理器的统一配置入口。两种构建方式：
 
 ```java
 // 方式一：链式 setter
-RocketMqConfig config = new RocketMqConfig()
+RocketMqProperties config = new RocketMqProperties()
         .setNameServer("127.0.0.1:9876")          // Remoting 必填
         .setProducerGroup("ORDER_PRODUCER_GROUP")
         .setConsumerGroup("ORDER_CONSUMER_GROUP")
@@ -75,15 +80,15 @@ RocketMqConfig config = new RocketMqConfig()
         .setMaxReconsumeTimes(16)
         .setDefaultDelayLevel(3);
 
-// 方式二：从配置源按 rocketmq 前缀绑定
-RocketMqConfig config = RocketMqConfig.bind(configurationSource);
+// 方式二：从配置源按 pragmatic-ddd.event.rocketmq 前缀绑定
+RocketMqProperties config = RocketMqProperties.bind(configurationSource);
 ```
 
 `RocketMqConfiguration` 是聚合配置门面，基于统一配置上下文按语义取数（无需感知裸 key）：
 
 ```java
 RocketMqConfiguration rmqCfg = new RocketMqConfiguration(configurationContext);
-RocketMqConfig config = rmqCfg.config();          // 等价于 RocketMqConfig.bind(...)
+RocketMqProperties config = rmqCfg.config();      // 等价于 RocketMqProperties.bind(...)
 String nameServer = rmqCfg.nameServer();          // pragmatic-ddd.event.rocketmq.name-server
 String proxyAddr = rmqCfg.proxyAddr();            // pragmatic-ddd.event.rocketmq.proxy-addr
 ```
@@ -100,7 +105,7 @@ String proxyAddr = rmqCfg.proxyAddr();            // pragmatic-ddd.event.rocketm
 | `maxReconsumeTimes` | 16 | 通用 | 消费最大重试次数 |
 | `defaultDelayLevel` | 3 | 通用 | 默认延迟级别（`DELAYED` 策略使用） |
 
-> `bind` 键约定（前缀 `rocketmq`）：`name-server` / `proxy-addr` / `retry-times-when-send-failed` / `send-msg-timeout` / `compress-msg-body-over-howmuch` / `producer-group` / `default-delay-level` / `max-reconsume-times`。`nameServer` 仅在框架自建 Producer/Consumer 时需要；外部注入 Producer 时可不配。
+> `bind` 键约定（前缀 `pragmatic-ddd.event.rocketmq`）：`name-server` / `proxy-addr` / `retry-times-when-send-failed` / `send-msg-timeout` / `compress-msg-body-over-howmuch` / `producer-group` / `default-delay-level` / `max-reconsume-times`。`nameServer` 仅在框架自建 Producer/Consumer 时需要；外部注入 Producer 时可不配。
 
 ### 2.2 Remoting 事件管理器
 
@@ -108,7 +113,7 @@ String proxyAddr = rmqCfg.proxyAddr();            // pragmatic-ddd.event.rocketm
 
 ```java
 RocketMqEventManager eventManager = RocketMqEventManager.builder()
-        .config(new RocketMqConfig().setNameServer("127.0.0.1:9876")
+        .config(new RocketMqProperties().setNameServer("127.0.0.1:9876")
                 .setProducerGroup("ORDER_PRODUCER_GROUP"))
         .topicResolver(myTopicResolver)               // 必填
         .serializer(new Fastjson2EventSerializer())   // 可选，缺省即此
@@ -132,7 +137,7 @@ eventManager.shutdown();
 | 成员 | 类型 | 说明 |
 |------|------|------|
 | `builder()` | 静态 | 唯一构造入口，返回 `Builder` |
-| `.config(...)` | 必填 | `RocketMqConfig` |
+| `.config(...)` | 必填 | `RocketMqProperties` |
 | `.topicResolver(...)` | 必填 | `ITopicResolver`，缺则 `build()` 抛 `NPE` |
 | `.producer(...)` | 可选 | 外部注入 Remoting `MQProducer`，与 Spring 容器共享；未注入则框架自建（单实例复用） |
 | `.serializer(...)` / `.metrics(...)` / `.orderManager(...)` | 可选 | 缺省 `Fastjson2EventSerializer` / `NoOpEventMetrics` / `SubscriberOrderManager` |
@@ -145,7 +150,7 @@ eventManager.shutdown();
 
 ```java
 RocketMqGrpcEventManager eventManager = RocketMqGrpcEventManager.builder()
-        .config(new RocketMqConfig().setProxyAddr("127.0.0.1:8081")
+        .config(new RocketMqProperties().setProxyAddr("127.0.0.1:8081")
                 .setProducerGroup("ORDER_PRODUCER_GROUP"))
         .topicResolver(myTopicResolver)               // 必填
         .consumerSpecProvider(new SharedConsumerSpecProvider()) // 可选，缺省即此
@@ -276,7 +281,7 @@ eventManager.registerSubscriber("refund", OrderCancelledEvent.class,
 
 ```java
 // 1. 配置
-RocketMqConfig config = new RocketMqConfig()
+RocketMqProperties config = new RocketMqProperties()
         .setNameServer("127.0.0.1:9876")
         .setProducerGroup("ORDER_PRODUCER_GROUP")
         .setConsumerGroup("ORDER_CONSUMER_GROUP");
@@ -479,7 +484,7 @@ public class MyEventMetrics implements IEventMetrics {
 
 | 概念 | 关键事实 | 最关键约束 |
 |------|----------|------------|
-| `RocketMqConfig` | 链式 setter 或 `bind(source)`；`RocketMqConfiguration` 为门面 | `nameServer`（Remoting）/ `proxyAddr`（gRPC）二选一必填 |
+| `RocketMqProperties` | 链式 setter 或 `bind(source)`；`RocketMqConfiguration` 为门面 | `nameServer`（Remoting）/ `proxyAddr`（gRPC）二选一必填 |
 | `RocketMqEventManager` | Remoting，4.x/5.x | `builder().config().topicResolver().build()`，无 `init()`，用 `start()` |
 | `RocketMqGrpcEventManager` | gRPC，仅 5.x + Proxy | 同 builder 结构；Producer 类型为 gRPC `Producer` |
 | `IConsumerSpecProvider` | gRPC 分组策略 SPI | 缺省 `SharedConsumerSpecProvider`；一个 topic 至多归属一个消费组 |

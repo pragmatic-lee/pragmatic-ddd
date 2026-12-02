@@ -19,7 +19,7 @@
 
 ## 2. RocketMQ 配置
 
-前缀：`rocketmq`
+前缀：`pragmatic-ddd.event.rocketmq`（通过 `RocketMqProperties.bind(IConfigurationSource)` 绑定）
 
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -32,6 +32,8 @@
 | `compress-msg-body-over-howmuch` | int | 4096 | 压缩阈值（字节） |
 | `default-delay-level` | int | 3 | 默认延迟级别 |
 | `max-reconsume-times` | int | 16 | 消费最大重试次数 |
+
+> `protocol`（`remoting` / `grpc`）不属于 `RocketMqProperties` 的字段，由 Spring Boot Starter 的自动装配条件直接读取，见 §6.2。
 
 ## 3. Outbox Relay 配置
 
@@ -48,16 +50,19 @@
 
 ## 4. MyBatis TypeHandler 配置
 
-TypeHandler 通过 `TypeHandlerContext`（record）装配，非配置文件：
+TypeHandler 按「声明 → 合并 → 上下文」装配，非配置文件：
 
 | 组件 | 说明 |
 | --- | --- |
-| `EnumValueResolver` | 枚举解析注册表 |
-| `JsonSerializer` | JSON 序列化器 |
-| `JdbcJsonValue` | JDBC 驱动适配 |
+| `TypeHandlerDeclaration` | 聚合侧声明：`scope` / `enumRules` / `voTypes` / `collections` / `customHandlers`，不持有运行时组件 |
+| `TypeHandlerAssembler` | 合并全部声明并在启动期 fail-fast，产出唯一 `TypeHandlerContext` |
+| `EnumValueResolver` | 枚举解析注册表（由装配器构建） |
+| `JsonSerializer` | JSON 序列化器（由装配器构建） |
+| `JdbcJsonValue` | JDBC 驱动适配（显式 Bean 优先，否则按数据源方言探测） |
 | `enumRules` | `Map<Class<?>, EnumRule>` 枚举策略 |
 | `voTypes` | `Collection<Class<?>>` VO 类型 |
-| `collections` | `CollectionElementTypeConfig` 集合配置 |
+| `collections` | `Collection<CollectionMapping>` 集合列配置 |
+| `customHandlers` | `Collection<CustomTypeHandlerMapping>` 自定义 javaType ↔ handler 配对 |
 
 ## 5. Kafka 配置
 
@@ -77,7 +82,15 @@ TypeHandler 通过 `TypeHandlerContext`（record）装配，非配置文件：
 | --- | --- | --- | --- |
 | `pragmatic-ddd.event.bus` | `rocketmq` / `kafka` | `rocketmq` | 两条总线装配互斥；缺省即生效 RocketMQ，选 Kafka 必须显式写 `kafka`；写其他值则两个总线装配均不生效 |
 
-### 6.2 Outbox 链路（前缀 `pragmatic-ddd.outbox`）
+### 6.2 RocketMQ 协议切换（前缀 `pragmatic-ddd.event.rocketmq`）
+
+| 键 | 取值 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `pragmatic-ddd.event.rocketmq.protocol` | `remoting` / `grpc` | `remoting` | 决定装配 `RocketMqEventManager`（Remoting）还是 `RocketMqGrpcEventManager`（gRPC）；两者互斥，容器内始终只有一个 `IEventManager` |
+
+> gRPC 模式要求 classpath 存在 `rocketmq-client-java`；该依赖在框架模块中为 `optional`，不会传递，使用方必须自行显式引入，否则 gRPC 装配类整块跳过。
+
+### 6.3 Outbox 链路（前缀 `pragmatic-ddd.outbox`）
 
 由 `DddOutboxProperties`（官方 `@ConfigurationProperties`）绑定：
 
@@ -92,7 +105,7 @@ TypeHandler 通过 `TypeHandlerContext`（record）装配，非配置文件：
 
 后四项经 `toRelayConfig()` 映射为 `OutboxRelayConfig(pollInterval, grace, batchSize, maxAttempts)`。Duration 支持 ISO-8601 与简单写法（`30s` / `5m`）。
 
-### 6.3 补偿链路（前缀 `pragmatic-ddd.compensation`）
+### 6.4 补偿链路（前缀 `pragmatic-ddd.compensation`）
 
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -105,12 +118,13 @@ TypeHandler 通过 `TypeHandlerContext`（record）装配，非配置文件：
 - `mode=durable` 但底座缺失时回落 `in-memory` 并打一次 WARN；有日志但无 `ICompensationHandler` 时不挂中继并 WARN。两类缺失均不再静默降级。
 :::
 
-### 6.4 键名前缀与绑定规则
+### 6.5 键名前缀与绑定规则
 
 | 前缀 | 绑定机制 | relaxed binding |
 | --- | --- | --- |
 | `pragmatic-ddd.outbox.*`、`pragmatic-ddd.compensation.*` | Spring 官方 `@ConfigurationProperties` | 支持（`poll-interval` / `pollInterval` 等效） |
 | `pragmatic-ddd.event.bus`、`pragmatic-ddd.event.rocketmq.*`、`pragmatic-ddd.event.kafka.*` | 框架 `ConfigurationBinder`（读 `IConfigurationSource`） | **不支持**，仅 kebab-case 精确匹配 |
+| `pragmatic-ddd.event.rocketmq.protocol` | `@ConditionalOnProperty`（不进 `RocketMqProperties`） | 不支持，仅精确匹配 |
 
 ::: danger 易错点
 `pragmatic-ddd.event.rocketmq.name-server` 写成 `pragmatic-ddd.event.rocketmq.nameServer` 读不到；事件类键（`pragmatic-ddd.event.bus`、`pragmatic-ddd.event.rocketmq.*`、`pragmatic-ddd.event.kafka.*`）均已统一带 `pragmatic-ddd.` 前缀。完整装配链路与生效条件见 [Spring Boot Starter 集成](/integration/spring-boot)。

@@ -207,9 +207,9 @@ CollectionElementTypeConfig config = CollectionElementTypeConfig.from(
 
 | 类型 | 职责 |
 |------|------|
-| `TypeHandlerDeclaration(scope, enumRules, voTypes, collections)` | 聚合侧纯声明，不含运行时组件；`scope` 预留给多数据源 |
+| `TypeHandlerDeclaration(scope, enumRules, voTypes, collections, customHandlers)` | 聚合侧纯声明，不含运行时组件；`scope` 预留给多数据源 |
 | `TypeHandlerAssembler.assemble(declarations, jdbcJsonValue)` | 合并声明、校验冲突，内部只建一份 resolver / serializer |
-| `TypeHandlerContext(resolver, serializer, jdbcJsonValue, enumRules, voTypes, collections)` | 装配产物，`registerInto(Configuration)` 注册一次三通道 |
+| `TypeHandlerContext(resolver, serializer, jdbcJsonValue, enumRules, voTypes, collections, customHandlers)` | 装配产物，`registerInto(Configuration)` 注册一次四通道 |
 
 ```java
 TypeHandlerDeclaration orderDeclaration = TypeHandlerDeclaration.of(
@@ -288,7 +288,7 @@ TypeHandlerDeclaration declaration = TypeHandlerDeclaration.of(
 
 TypeHandlerContext context = TypeHandlerAssembler.assemble(
         List.of(declaration), JdbcJsonValue.MYSQL);
-context.registerInto(configuration);   // 单次注册，三通道全部生效
+context.registerInto(configuration);   // 单次注册，四通道全部生效
 ```
 
 > 上例中 `OrderStatus` 无论存为 `status_code` 单列还是嵌在 `profile_json` 内，都走同一 `resolver` 与 `EnumRule.CODE`，解析结果一致。原因见第 3.1 节。
@@ -353,10 +353,10 @@ store.store(List.of(outboxMessage));  // 在调用方事务内执行，与聚合
 **解决什么问题**：分布式下需要高性能、趋势递增且不强依赖中心化发号（如雪花算法对时钟敏感）的业务 ID。`DbSegmentAllocator` 实现 core 的 `IIdSegmentAllocator`，从数据库号段表一次性拉取一段 `[current_max_id, current_max_id + step)` 缓存在本地，用完再续段，把数据库访问从"每次发号"降为"每段一次"，兼顾性能与单调趋势。
 
 ```java
-// 号段分配器经 IIdSegmentStatementExecutor 直调，执行器自管独立短事务（SELECT ... FOR UPDATE 持锁）
+// 号段 SQL 由 IIdSegmentStatementExecutor 执行；DbSegmentAllocator 以 REQUIRES_NEW 独立短事务包裹，保证 SELECT ... FOR UPDATE 行锁有效
 IIdSegmentStatementExecutor idExecutor = ...;
-IIdSegmentAllocator allocator = new DbSegmentAllocator(idExecutor);
-long id = allocator.nextId("order");
+IIdSegmentAllocator allocator = new DbSegmentAllocator(idExecutor, txOps);
+IdSegment segment = allocator.allocateNext("order");
 ```
 
 ## 7. 建表脚本
@@ -414,4 +414,4 @@ CREATE TABLE IF NOT EXISTS id_segment (
 | `ListTypeHandler` | 单例注册 `List.class`，由 `columnLabel` 还原泛型 | 同名列不同类型须用不同 `columnLabel` 隔离（启动期 `IllegalStateException`） |
 | `TypeHandlerContext` | 由 `TypeHandlerAssembler.assemble(...)` 产出 → `registerInto(configuration)` | 全局唯一；应用侧不得直接 `new`，也不得每聚合各建一份 |
 | `MybatisOutboxStore` | `new MybatisOutboxStore(executor, txOps)` | 传统纯 XML 直调；持有 `IOutboxStatementExecutor`，store 走调用方事务，补偿操作走 `txOps` 独立短事务（REQUIRES_NEW） |
-| `DbSegmentAllocator` | `new DbSegmentAllocator(idExecutor)` | 传统纯 XML 直调；持有 `IIdSegmentStatementExecutor`，执行器自管独立短事务实现 core `IIdSegmentAllocator` |
+| `DbSegmentAllocator` | `new DbSegmentAllocator(idExecutor, txOps)` | 传统纯 XML 直调；持有 `IIdSegmentStatementExecutor`，以 `txOps` 的 REQUIRES_NEW 短事务包裹分配（`SELECT ... FOR UPDATE`） |

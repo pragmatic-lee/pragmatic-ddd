@@ -51,8 +51,8 @@
 HTTP 下单 → Order 聚合根 → MySQL（t_order + outbox_message 同事务）
                               │ 发件箱投递（目标中间件由 pragmatic-ddd.event.bus 决定）
                               ▼
-                RocketMQ（data_sync_event）
-                    或 Kafka（data_sync_event / data_sync_event-retry / data_sync_event-dlq）
+      RocketMQ（order_business_event / order_sync_data_event / order_reconcile_event）
+          或 Kafka（同上业务 topic，失败时按后缀派生 -retry / -dlq）
                               │ 消费
                               ▼
                     加载聚合 → 投影 → ES（order_index / 别名 order）
@@ -101,7 +101,7 @@ pragmatic-ddd:
       proxy-addr: rmqbroker:8081        # Proxy 端口，不是 namesrv 的 9876
 ```
 
-- topic 由 `OrderEventTopicConfig` 的 `ConfigurableTopicResolver` 统一提供，主 topic 固定为 `data_sync_event`；Kafka 侧在此基础上按后缀派生 `-retry`（重试）与 `-dlq`（死信）。
+- topic 由 `OrderEventTopicConfig` 的 `ConfigurableTopicResolver` 统一提供：默认主题 `order_business_event`，`OrderDataSyncEvent` 走事件级 `order_sync_data_event`，其 `reconcile` 订阅者单独走订阅者级 `order_reconcile_event`；Kafka 侧在每个业务 topic 上按后缀派生 `-retry`（重试）与 `-dlq`（死信）。
 
 > 事件管理器由 `pragmatic-ddd-spring-boot` 自动装配：三个配置类依据开关产出唯一的 `IEventManager`，`DddStartupLifecycle` 在应用就绪后调用 `start()` 订阅 topic。gRPC 模式下 topic 必须在 `start()` 前固定，因此不要在启动后动态注册新 topic。
 
@@ -137,21 +137,23 @@ pragmatic-ddd:
 | `pragmatic-ddd.event.kafka.delayed-policy` | `immediate` | DELAYED 策略降级为即时发送（不使用 `-delay` topic） |
 | `pragmatic-ddd.event.kafka.compression-type` / `pragmatic-ddd.event.kafka.client-id` | 空 | 可选，按需开启 |
 
-Kafka 模式下实际落地的 topic（`data_sync_event` 为主 topic）：
+Kafka 模式下实际落地的 topic：
 
 | topic | 何时产生 |
 | --- | --- |
-| `data_sync_event` | 发件箱投递的业务事件 |
-| `data_sync_event-retry` | 内联重试耗尽后转投，等待退避到期回投 |
-| `data_sync_event-dlq` | 重试次数超 `pragmatic-ddd.event.kafka.max-reconsume` 后的死信 |
+| `order_business_event` | 未单独配置路由的事件（全局默认） |
+| `order_sync_data_event` | `OrderDataSyncEvent` 的事件级路由 |
+| `order_reconcile_event` | `OrderDataSyncEvent` 的 `reconcile` 订阅者级路由（DELAYED） |
+| `{业务topic}-retry` | 内联重试耗尽后转投，等待退避到期回投 |
+| `{业务topic}-dlq` | 重试次数超 `pragmatic-ddd.event.kafka.max-reconsume` 后的死信 |
 
 ### 3.3 Kafka 消费失败重试链路
 
 ```
 消费失败 → 内联重试（100ms、500ms）
-        → 转 data_sync_event-retry（KafkaRedeliverRelay 按退避表到期回投）
+        → 转 {业务topic}-retry（KafkaRedeliverRelay 按退避表到期回投）
         → 回投仍失败，累计超 16 次
-        → 进入 data_sync_event-dlq
+        → 进入 {业务topic}-dlq
 ```
 
 对应实现类在 `pragmatic-ddd-kafka`：`KafkaEventManager`、`KafkaRedeliverRelay`、`KafkaProperties`（所有配置键的默认值都在 `KafkaProperties.withDefaults(...)`）、`KafkaEventSerializer`。
@@ -160,7 +162,7 @@ Kafka 模式下实际落地的 topic（`data_sync_event` 为主 topic）：
 
 > 适用：全新环境（本机无 MySQL / ES / RocketMQ / Kafka 或可接受独占端口）。
 >
-> ⚠️ 示例默认 `pragmatic-ddd.event.bus=kafka`，但 `setup.sh` 目前**没有拉起 Kafka**，跑完脚本后请务必补 [4.4](#44-启动-kafka脚本未覆盖需手动一次) 这一步，否则事件会滞留在 `outbox_message`。
+> 示例默认 `pragmatic-ddd.event.bus=rocketmq` + `protocol=grpc`，`setup.sh` 会拉起 RocketMQ（namesrv + broker + Proxy）。若要切到 Kafka，需先按 [4.4](#44-启动-kafka脚本未覆盖需手动一次) 手动启动 Kafka 并改配置，否则事件会滞留在 `outbox_message`。
 
 ### 4.1 前置要求
 
@@ -222,7 +224,7 @@ done
 docker exec my-kafka kafka-topics --bootstrap-server localhost:9092 --list
 ```
 
-- topic **不需要手动创建**：broker 默认开启自动建 topic，框架首次 `send()` 时 broker 自动创建（`data_sync_event`；发生消费失败后才会派生 `-retry` / `-dlq`）；
+- topic **不需要手动创建**：broker 默认开启自动建 topic，框架首次 `send()` 时自动创建 `order_business_event` / `order_sync_data_event` / `order_reconcile_event`（发生消费失败后才会派生 `-retry` / `-dlq`）；
 - 建议**先启动 Kafka、再下单**：若 Kafka 未就绪，事件仍会安全落在 `outbox_message`（PENDING），业务请求不受影响，但投影不会更新；`OutboxRelay` 兜底轮询（默认 5 分钟一轮、最多 10 次）会在 Kafka 恢复后自动重投，也可以直接重启应用立即触发推送；
 - 当前示例默认走 RocketMQ gRPC（`bus: rocketmq` + `protocol: grpc`），可跳过本节：`setup.sh` 已拉起 namesrv 与 broker，broker 开启 Proxy 并监听 8081。
 
@@ -246,7 +248,7 @@ curl -s "http://localhost:9200/order/_search?pretty" -H 'Content-Type: applicati
   -d '{"query":{"match_all":{}},"sort":[{"orderId":"desc"}],"size":1}'
 
 # 5. 消息轨迹可视化（二选一，按 pragmatic-ddd.event.bus 打开对应面板）
-open http://localhost:8082   # Kafka UI（pragmatic-ddd.event.bus=kafka，按 topic=data_sync_event 查看）
+open http://localhost:8082   # Kafka UI（pragmatic-ddd.event.bus=kafka，按 topic=order_business_event 查看）
 open http://localhost:8080   # RocketMQ Dashboard（pragmatic-ddd.event.bus=rocketmq）
 ```
 
@@ -259,8 +261,8 @@ curl "http://localhost:9500/api/testChangeAddress?orderId=1111"
 Kafka 模式补充核对：
 
 ```bash
-# 主 topic 分区与消息量
-docker exec my-kafka kafka-topics --bootstrap-server localhost:9092 --describe --topic data_sync_event
+# 默认主题的分区与消息量（OrderDataSyncEvent 另查 order_sync_data_event）
+docker exec my-kafka kafka-topics --bootstrap-server localhost:9092 --describe --topic order_business_event
 
 # 消费组位点（LAG 应逐步收敛到 0）
 docker exec my-kafka kafka-consumer-groups --bootstrap-server localhost:9092 \
@@ -305,8 +307,8 @@ ES_URL=http://<你的ES地址>:9200 bash docker/es/init/order-es-create-index.sh
 
 ### 5.4 初始化 Topic（无需手动）
 
-- **RocketMQ**：`data_sync_event` topic **不需要手动创建**。应用启动时框架 `RocketMqEventManager.start()` 自动创建 Consumer 订阅，broker 侧 `autoCreateTopicEnable=true` 自动建 topic（前提：你的 broker 开启自动建 topic，默认开启）。
-- **Kafka**：同样**不需要手动创建**，也没有建 topic 脚本。broker 默认 `auto.create.topics.enable=true`，首次 `send()` 时自动创建 `data_sync_event`；`-retry` / `-dlq` 只在发生消费失败时才会被创建。
+- **RocketMQ**：`order_business_event` / `order_sync_data_event` / `order_reconcile_event` **不需要手动创建**。应用启动时框架 `RocketMqEventManager.start()` 自动创建 Consumer 订阅，broker 侧 `autoCreateTopicEnable=true` 自动建 topic（前提：你的 broker 开启自动建 topic，默认开启）。
+- **Kafka**：同样**不需要手动创建**，也没有建 topic 脚本。broker 默认 `auto.create.topics.enable=true`，首次 `send()` 时自动创建上述业务 topic；`-retry` / `-dlq` 只在发生消费失败时才会被创建。
 
 ### 5.5 连接配置
 
@@ -387,11 +389,11 @@ docker/
 
 **Q2：想从 Kafka 换回 RocketMQ（或反过来）？**
 
-只改一个配置项 `pragmatic-ddd.event.bus`（`kafka` / `rocketmq`）并重启应用；两套中间件可以同时保持运行。topic 名字（`data_sync_event`）与订阅者登记代码不变。
+只改一个配置项 `pragmatic-ddd.event.bus`（`kafka` / `rocketmq`）并重启应用；两套中间件可以同时保持运行。topic 名字（`order_business_event` / `order_sync_data_event` / `order_reconcile_event`）与订阅者登记代码不变。
 
 **Q3：Kafka 下事件消费失败会怎么处理？**
 
-内联重试（100ms、500ms）→ 转 `data_sync_event-retry` 按退避表回投 → 累计超 16 次进 `data_sync_event-dlq`。可用 Kafka UI 查看这三个 topic 的消息与位点。
+内联重试（100ms、500ms）→ 转 `{业务topic}-retry` 按退避表回投 → 累计超 16 次进 `{业务topic}-dlq`。可用 Kafka UI 查看对应业务 topic 及其 retry / dlq 的消息与位点。
 
 **Q4：`setup.sh` 报"IK 插件未安装"怎么办？**
 

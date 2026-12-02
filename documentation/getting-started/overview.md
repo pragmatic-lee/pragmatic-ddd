@@ -85,7 +85,7 @@ AggregateMessageEnvelope<P>   广播信封（元数据 + payload）
 
 ## 6. Maven 坐标与 BOM
 
-推荐通过 BOM 一次性管理所有模块版本（以下 `2.0.0` 以当前最新版本为准，请以 BOM 实际发布版本替换）：
+推荐通过 BOM 一次性管理所有模块版本（以下 `2.2.0` 以当前最新版本为准，请以 BOM 实际发布版本替换）：
 
 ```xml
 <dependencyManagement>
@@ -93,7 +93,7 @@ AggregateMessageEnvelope<P>   广播信封（元数据 + payload）
         <dependency>
             <groupId>com.pragmatic-ddd</groupId>
             <artifactId>pragmatic-ddd-bom</artifactId>
-            <version>2.0.0</version>
+            <version>2.2.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>

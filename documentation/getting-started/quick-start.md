@@ -21,7 +21,7 @@
 
 ```bash
 # 验证是否已安装成功（应能看到 com/pragmatic-ddd 相关坐标）
-ls ~/.m2/repository/com/pragmatic-ddd/pragmatic-ddd-core/2.0.0/
+ls ~/.m2/repository/com/pragmatic-ddd/pragmatic-ddd-core/2.2.0/
 ```
 
 > 该脚本还支持选择性安装与连带示例构建，详见仓库根目录 `install-local.sh` 头部注释，或查看 [从源码安装说明](../../README.md#从源码安装可选)。
@@ -34,7 +34,7 @@ ls ~/.m2/repository/com/pragmatic-ddd/pragmatic-ddd-core/2.0.0/
         <dependency>
             <groupId>com.pragmatic-ddd</groupId>
             <artifactId>pragmatic-ddd-bom</artifactId>
-            <version>2.0.0</version>
+            <version>2.2.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -50,7 +50,7 @@ ls ~/.m2/repository/com/pragmatic-ddd/pragmatic-ddd-core/2.0.0/
 ```
 
 ::: tip Spring Boot 项目：把胶水交给 Starter
-若你的项目是 Spring Boot 3.2.x+，可额外引入 `com.pragmatic-ddd:pragmatic-ddd-spring-boot`，事务抽象、配置源、事件总线、Outbox 链路、号段 ID 与「就绪后启动」将由自动装配就位，本文后续的 Bean 装配可整体省去；但聚合与领域侧的 Bean 仍需自己提供（主题路由 `ITopicResolver`、聚合 `TypeHandlerContext`、订阅者注册）。详见 [Spring Boot Starter 集成](/integration/spring-boot)。
+若你的项目是 Spring Boot 3.2.x+，可额外引入 `com.pragmatic-ddd:pragmatic-ddd-spring-boot`，事务抽象、配置源、事件总线、Outbox 链路、号段 ID 与「就绪后启动」将由自动装配就位，本文后续的 Bean 装配可整体省去；但聚合与领域侧的 Bean 仍需自己提供（主题路由 `ITopicResolver`、聚合 `TypeHandlerDeclaration`、订阅者注册）。详见 [Spring Boot Starter 集成](/integration/spring-boot)。
 :::
 
 ## 2. 定义聚合根
@@ -80,7 +80,7 @@ public class Order extends AggregateRoot<Long> {
         this.markModified();
         this.getNewVersion();  // 触发版本递增
         this.recordOperation(OrderOperationRegistry.CANCEL);
-        this.collectEvent(new OrderCancelledEvent(this.getEntityId()));
+        this.collectEvent(new OrderCancelledEvent(String.valueOf(this.getEntityId())));
     }
 
     // --- 框架要求的两个抽象方法 ---

@@ -329,7 +329,7 @@ CREATE TABLE t_order_item (
 
 - **无物理外键**：靠应用层事务 + 仓储级联（先子后主）保证一致性，避免孤儿行。
 - **乐观锁**：聚合根表 `version` 列做 CAS，冲突抛 `OptimisticLockingFailureException`。
-- **子集合差量**：`TrackedList` 四桶（新增 / 更新 / 删除），只发增量 INSERT/UPDATE/DELETE，不整表覆盖；改一行发 UPDATE，**不重写 `created_at` / `created_by`**。
+- **子集合差量**：`TrackedList` 四桶（基线 / 新增 / 更新 / 删除），只发增量 INSERT/UPDATE/DELETE，不整表覆盖；改一行发 UPDATE，**不重写 `created_at` / `created_by`**。
 - **标识模式与整存整取顺序**：两种标识模式对仓储整存整取的顺序要求不同。
   - **模式一（ID 后生成）**：必须先插入主表，再通过 MyBatis 自增键回填（`useGeneratedKeys` + `keyProperty="entityId"`）将数据库生成的自增 `order_id` 写回聚合根 `entityId`；随后以该 `order_id` 回填子表逻辑外键，并批量插入子实体，同样用 `useGeneratedKeys` 把 `order_item_id` 写回 `TrackedList` 内子实体，使内存聚合与 DB 行一致；`TrackedList` 差量基于加载态计算；**子实体推荐模式二（id 预生成）**——模式一下新行无冲突键，upsert 不适用，只能退回批量 UPDATE + 批量 INSERT。
   - **模式二（代码生成）**：`order_id` / `order_item_id`（唯一索引）落库前已知，物理主键 `id` 自增但不参与领域；主表与子表逻辑外键可先行填充，插入顺序无约束，无需回填。

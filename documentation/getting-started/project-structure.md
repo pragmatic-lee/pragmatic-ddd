@@ -276,7 +276,7 @@ infrastructure/
 ```
 
 ::: tip 引入 `pragmatic-ddd-spring-boot` 后
-上述目录中的**框架胶水类**（事件总线装配、Outbox 链路、事务抽象、号段机制装配、就绪后启动）可整体省去，只保留 `MySqlConfig`、`RedisConfig`、`ElasticSearchConfig` 等环境与聚合专属配置；业务仍需提供的领域知识 Bean（`ITopicResolver`、`IdGeneratorDefinition`、聚合 `TypeHandlerContext`）不受影响。对照清单见 [Spring Boot Starter 集成 §10 接入前后对比](./../integration/spring-boot.md)。
+上述目录中的**框架胶水类**（事件总线装配、Outbox 链路、事务抽象、号段机制装配、就绪后启动）可整体省去，只保留 `MySqlConfig`、`RedisConfig`、`ElasticSearchConfig` 等环境与聚合专属配置；业务仍需提供的领域知识 Bean（`ITopicResolver`、`IdGeneratorDefinition`、聚合 `TypeHandlerDeclaration`）不受影响。对照清单见 [Spring Boot Starter 集成 §10 接入前后对比](./../integration/spring-boot.md)。
 :::
 
 #### 2.3.4 使用前须知（基础设施层）

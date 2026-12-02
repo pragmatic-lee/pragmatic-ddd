@@ -279,7 +279,7 @@ public class OrderItem implements ITrackable<Long> {
 核心是把 `<collection>` 直接指向容器内部字段 `initCollection`：
 
 ```xml
-<mapper namespace="io.pragmatic.ddd.example.OrderMapper">
+<mapper namespace="OrderMapper">
 
     <!-- TrackedList 的嵌套 resultMap：映射到内部 initCollection 字段 -->
     <resultMap id="TrackedItemsMap" type="io.pragmatic.ddd.track.TrackedList">

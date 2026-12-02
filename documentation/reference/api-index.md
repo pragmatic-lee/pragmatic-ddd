@@ -1,6 +1,6 @@
 # API 速查索引
 
-> 本文档列出 Pragmatic DDD 所有对外暴露的核心接口与类，与源码逐一核对（版本 2.0.0）。
+> 本文档列出 Pragmatic DDD 所有对外暴露的核心接口与类，与源码逐一核对（最新发布版本 2.2.0，源码 2.3.0-SNAPSHOT）。
 > 仅收录 public 类型；`event/internal` 等包内实现类不在收录范围（`AbstractEventSubscriber` 等用户需继承的基类除外）。
 
 ## 1. 领域建模（base）
@@ -61,7 +61,7 @@
 | 类 | `TriggeredEvents` | 事件收集器（聚合根内部使用） |
 | 接口 | `IEventManager` | 事件管理器端口（spi） |
 | 接口 | `IEventPublisher` | 事件发布端口（spi） |
-| 接口 | `IEventRegistry` | 订阅者注册端口（spi） |
+| 接口 | `IEventRegistry` | 订阅者注册与单根分发登记端口（spi，`registerSubscriber` / `registerFanoutRoot`） |
 | 接口 | `IEventLifecycle` | 生命周期端口（spi） |
 | 接口 | `IEventSerializer` | 事件序列化端口（spi） |
 | 接口 | `IExecuteCondition<T>` | 执行条件（spi） |
@@ -170,8 +170,8 @@
 | 类型 | 名称 | 说明 |
 | --- | --- | --- |
 | 接口 | `ITrackable<ID>` | 可追踪对象契约（`id()`） |
-| 类 | `TrackedList<T extends ITrackable<ID>, ID>` | 一对多 List 变更追踪（三桶：新增 / 修改 / 删除） |
-| 类 | `TrackedMap<K, V>` | 一对多 Map 变更追踪（三桶） |
+| 类 | `TrackedList<T extends ITrackable<ID>, ID>` | 一对多 List 变更追踪（四桶：基线 / 新增 / 更新 / 删除） |
+| 类 | `TrackedMap<K, V>` | 一对多 Map 变更追踪（基线 / put / removeKeys 三桶） |
 
 ## 11. 防腐层与外部依赖（acl / dependency）
 
@@ -240,7 +240,11 @@
 
 | 类型 | 名称 | 说明 |
 | --- | --- | --- |
-| record | `TypeHandlerContext` | 统一装配上下文（`registerInto(sqlSessionFactory)`） |
+| record | `TypeHandlerDeclaration` | 聚合侧声明：`scope` / `enumRules` / `voTypes` / `collections` / `customHandlers` |
+| 类 | `TypeHandlerAssembler` | 合并多份声明、校验冲突，产出唯一 `TypeHandlerContext` |
+| record | `TypeHandlerContext` | 统一装配上下文（`registerInto(Configuration)`） |
+| record | `CustomTypeHandlerMapping` | 自定义 javaType ↔ handler 配对（第四通道） |
+| record | `TypeHandlerRegistration` | javaType ↔ handler 注册项 |
 | 类 | `EnumTypeHandlerAutoConfigurer` | 枚举通道自动装配（final） |
 | 类 | `JsonTypeHandlerAutoConfigurer` | JSON 通道自动装配（final） |
 | 类 | `ListTypeHandlerAutoConfigurer` | 集合通道自动装配（final） |
@@ -280,9 +284,9 @@
 
 | 类型 | 名称 | 说明 |
 | --- | --- | --- |
-| 类 | `MybatisOutboxStore` | Outbox MyBatis 实现，构造 `(OutboxMapper, TransactionOperations)` |
+| 类 | `MybatisOutboxStore` | Outbox MyBatis 实现，构造 `(IOutboxStatementExecutor, TransactionOperations)` |
 | 接口 | `OutboxMapper` | Outbox Mapper（手动 `addMapper` 注册，XML 自动绑定，表名 `outbox_message`） |
-| 类 | `DbSegmentAllocator` | 号段 ID MyBatis 实现，构造 `(SqlSessionFactory)` |
+| 类 | `DbSegmentAllocator` | 号段 ID MyBatis 实现，构造 `(IIdSegmentStatementExecutor, TransactionOperations)` |
 | 接口 | `IdSegmentMapper` | 号段 Mapper |
 | 类 | `IdSegmentEntity` | 号段行实体 |
 
@@ -290,9 +294,15 @@
 
 | 类型 | 名称 | 说明 |
 | --- | --- | --- |
-| 类 | `RocketMqConfig` | 统一配置 POJO |
-| 类 | `RocketMqConfiguration` | RocketMQ 装配配置（继承 `AbstractConfiguration`，final） |
-| 类 | `RocketMqEventManager` | Remoting 协议事件管理器 |
-| 类 | `RocketMqGrpcEventManager` | gRPC 协议事件管理器 |
-| 类 | `Fastjson2EventSerializer` | Fastjson2 事件序列化实现 |
-| 类 | `RocketBroadcastMessenger` | RocketMQ 广播发送实现（实现 `IBroadcastMessenger`） |
+| 类 | `RocketMqProperties` | 统一配置 POJO（链式 setter + `bind(source)`，根包 `io.pragmatic.ddd.rocketmq`） |
+| 类 | `RocketMqConfiguration` | RocketMQ 装配配置（继承 `AbstractConfiguration`，final，根包） |
+| 类 | `RocketMqEventManager` | Remoting 协议事件管理器（`io.pragmatic.ddd.rocketmq.remoting`） |
+| 接口 | `IRemotingConsumerSpecProvider` | Remoting 消费分组策略 SPI |
+| record | `RemotingConsumerSpec` | Remoting 消费规格（group / topics / consumerFactory / maxReconsumeTimes） |
+| 类 | `SharedRemotingConsumerSpecProvider` | Remoting 默认策略：单消费组、单 Consumer 订阅全部框架内 topic |
+| 类 | `RocketMqGrpcEventManager` | gRPC 协议事件管理器（`io.pragmatic.ddd.rocketmq.grpc`） |
+| 接口 | `IConsumerSpecProvider` | gRPC 消费分组策略 SPI |
+| record | `ConsumerSpec` | gRPC 消费规格（group / topics / ClientConfiguration / maxReconsumeTimes） |
+| 类 | `SharedConsumerSpecProvider` | gRPC 默认策略：单消费组、单 Consumer 订阅全部框架内 topic |
+| 类 | `Fastjson2EventSerializer` | Fastjson2 事件序列化实现（根包） |
+| 类 | `RocketBroadcastMessenger` | RocketMQ 广播发送实现（`io.pragmatic.ddd.broadcast.rocketmq`，实现 `IBroadcastMessenger`） |

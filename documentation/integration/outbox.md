@@ -20,32 +20,43 @@ Outbox 消息状态流转：
 ```text
 PENDING ──(eager 主动推送成功 / Relay 重推成功)──▶ SENT
    │
-   └──(推送失败且达到 maxAttempts)──▶ FAILED（死信，需人工/监控介入）
+   ├──(Relay claim 原子认领)──▶ PROCESSING ──(推送成功)──▶ SENT
+   │                                └──(推送失败)──▶ 释放回 PENDING（attempts+1）
+   │
+   └──(attempts 达到 maxAttempts)──▶ FAILED（死信，需人工/监控介入）
 ```
 
 - `PENDING`：事务提交后写入，等待推送。
-- `SENT`：推送成功（含幂等的重复 `markSent`，状态守卫保证安全）。
+- `PROCESSING`：Relay 已认领、正在推送的中间态。
+- `SENT`：推送成功（含幂等的重复 `markSent`，状态守卫 `status IN ('PENDING','PROCESSING')` 保证安全）。
 - `FAILED`：重试耗尽，进入死信，不再自动推送。
 
 > 两条推送路径（Eager 主动 + Relay 兜底）都调用同一个 `IEventManager.publish`，`markSent` 带 status 守卫（PENDING/PROCESSING → SENT），重复调用安全——但下游仍需自行幂等，消息可能被重复投递。
 
 ## 3. 建表 SQL
 
-Outbox 表最小 schema（以 MySQL 为例，其他方言改类型即可）：
+Outbox 表 schema（以 MySQL 为例，脚本随 jar 发布：`io/pragmatic/ddd/mybatis/outbox/schema/outbox-schema-mysql.sql`；PostgreSQL 版在同目录 `outbox-schema-postgres.sql`）：
 
 ```sql
-CREATE TABLE outbox (
-    id            BIGINT        NOT NULL AUTO_INCREMENT,
-    aggregate_id  VARCHAR(100)  NOT NULL,
-    event_type    VARCHAR(200)  NOT NULL,
-    payload       TEXT          NOT NULL,
-    status        VARCHAR(20)   NOT NULL,
-    created_at    DATETIME      NOT NULL,
-    sent_at       DATETIME,
-    attempts      INT           NOT NULL DEFAULT 0,
+CREATE TABLE IF NOT EXISTS outbox_message (
+    id             VARCHAR(36)   NOT NULL,
+    aggregate_id   VARCHAR(128)  NOT NULL,
+    aggregate_type VARCHAR(255)  NOT NULL,
+    event_type     VARCHAR(255)  NOT NULL,
+    entity_id      VARCHAR(128),
+    payload        LONGTEXT      NOT NULL,
+    status         VARCHAR(20)   NOT NULL,
+    attempts       INT           NOT NULL DEFAULT 0,
+    queue          INT           NOT NULL DEFAULT 0,
+    created_at     DATETIME(3)   NOT NULL,
+    claimed_at     DATETIME(3),
+    sent_at        DATETIME(3),
+    last_error     VARCHAR(2000),
+    claim_token    VARCHAR(36),
     PRIMARY KEY (id),
-    KEY idx_status_created (status, created_at)
-);
+    INDEX idx_outbox_status_created (status, created_at),
+    INDEX idx_claim_token (claim_token)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 ```
 
 `MybatisOutboxStore` 通过 `IOutboxStatementExecutor` 按 `OutboxStatements` 提供的 key 调用 SQL，SQL 写在 MyBatis XML 中（namespace.statementId 绑定），不写进 Java。
@@ -110,8 +121,8 @@ relay.start();
 
 | 概念 | 关键事实 | 最关键约束 |
 | --- | --- | --- |
-| 状态机 | PENDING → SENT / FAILED，`markSent` 幂等 | 下游仍需自行幂等 |
-| 建表 | `outbox` 表 + `idx_status_created` | SQL 在 MyBatis XML，不写进 Java |
+| 状态机 | PENDING / PROCESSING → SENT，重试耗尽 → FAILED，`markSent` 幂等 | 下游仍需自行幂等 |
+| 建表 | `outbox_message` 表 + `idx_outbox_status_created`、`idx_claim_token` | SQL 在 MyBatis XML，不写进 Java |
 | Eager | 事务提交后主动推送（快路径） | 复用 rocketmq 序列化器；线程池有界 |
 | Relay | 周期兜底轮询（慢路径） | 单线程调度；`grace` > eager 耗时 |
 | 多实例 | 每实例一个 Relay | `claim_token` 隔离 + 下游幂等 |

@@ -75,7 +75,7 @@ public TransactionOperations transactionOperations(PlatformTransactionManager tr
 > ⚠️ **重要约束**：序列化器必须使用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer`，不要自行 new 一个 `Fastjson2EventSerializer`。
 > 技术原因：`OutboxRelay` 的反序列化重发路径与 `IEventManager`（即 `RocketMqEventManager`）共用同一个 `IEventSerializer` 端口；若 Outbox 与 RocketMQ 各用一套实现，事件格式不一致会导致 Relay 重发时 `deserialize` 失败或字段错位。pragmatic-ddd-rocketmq 已提供该实现，直接复用。
 
-> import 来源见 `OutboxConfig.java` 第 11 行：`import io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer;`
+> 引入位置：`import io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer;`
 
 ```java
 @Bean

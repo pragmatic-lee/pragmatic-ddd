@@ -13,7 +13,7 @@
 | 类别 | 内容 | 上提前（使用方手写，历史基线） | 上提后 |
 | --- | --- | --- | --- |
 | 桥接适配 | `TransactionOperations` ↔ Spring 事务、`IConfigurationSource` ↔ `Environment`、Outbox / 号段 / 补偿语句执行器 ↔ `SqlSessionTemplate` | 3 个 `Spring*` 类 + 逐键搬运的配置源 | 4 个 `Spring*` 类 + 1 个配置源，共 5 个 bridge 适配器 |
-| 装配流程 | 配置源、复杂类型上下文、事务、事件总线、Outbox 八个 Bean、号段 ID、补偿装饰器（durable 时含 WAL 日志、中继与调度） | 100+ 行 `@Bean` 方法 | 9 个 AutoConfiguration |
+| 装配流程 | 配置源、复杂类型上下文、事务、事件总线、Outbox 八个 Bean、号段 ID、补偿装饰器（durable 时含 WAL 日志、中继与调度） | 100+ 行 `@Bean` 方法 | 11 个 AutoConfiguration |
 | 复杂类型装配 | 枚举 / 值对象 / 集合列的 TypeHandler | 每个聚合各建一份 `TypeHandlerContext` 并自行注册（MyBatis 全局单槽互相覆盖） | 业务只声明 `TypeHandlerDeclaration`，由 starter 合并出唯一 `TypeHandlerContext` |
 | 启动时机 | 应用就绪后再拉起事件收发与兜底轮询 | 多个 `ApplicationRunner` | 2 个 `SmartLifecycle`：`DddStartupLifecycle` 与 durable 专用的 `CompensationRelayLifecycle` |
 
@@ -47,7 +47,7 @@ optional 依赖不会随 starter 传递给使用方。要用 Outbox / 号段 ID 
 
 ## 2. 引入方式
 
-版本由 BOM 统一管理。Maven 中央仓库当前已发布版本为 `2.0.0`；仓库源码已推进到 `2.2.0-SNAPSHOT`，**本文按源码口径描述**，其中复杂类型自动装配（`DddMybatisTypeHandlerAutoConfiguration`）与 PostgreSQL 方言 Mapper 属于 `Unreleased`，尚未随 `2.0.0` 发布。直接从中央仓库引入 `2.0.0` 时，这两项能力尚不可用，需按实际使用版本核对本文结论：
+版本由 BOM 统一管理。Maven 中央仓库当前已发布版本为 `2.2.0`；仓库源码已推进到 `2.3.0-SNAPSHOT`，**本文按源码口径描述**。复杂类型自动装配（`DddMybatisTypeHandlerAutoConfiguration`）、PostgreSQL 方言 Mapper 与 RocketMQ 双协议装配均已在 `2.2.0` 及之后的版本可用；使用更早版本时需按实际版本核对本文结论：
 
 ```xml
 <dependencyManagement>
@@ -55,7 +55,7 @@ optional 依赖不会随 starter 传递给使用方。要用 Outbox / 号段 ID 
         <dependency>
             <groupId>com.pragmatic-ddd</groupId>
             <artifactId>pragmatic-ddd-bom</artifactId>
-            <version>2.0.0</version>
+            <version>2.2.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -90,7 +90,7 @@ optional 依赖不会随 starter 传递给使用方。要用 Outbox / 号段 ID 
 
 ## 3. 装配链路总览
 
-9 个自动配置类经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册，语义上构成一条链：
+11 个自动配置类经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册，语义上构成一条链：
 
 ```text
 DddConfigurationAutoConfiguration          IConfigurationSource（读 Spring Environment）
@@ -101,7 +101,10 @@ DddConfigurationAutoConfiguration          IConfigurationSource（读 Spring Env
 DddTransactionAutoConfiguration            TransactionOperations（桥接 PlatformTransactionManager）
         │            ┌───────────────────┘
         ▼            ▼
-DddRocketMq / DddKafkaAutoConfiguration    IEventSerializer + IEventManager（pragmatic-ddd.event.bus 二选一）
+DddRocketMqCommonAutoConfiguration         RocketMqProperties + IEventSerializer（协议无关）
+        ├── DddRocketMqAutoConfiguration    IEventManager（Remoting，protocol 缺省）
+        └── DddRocketMqGrpcAutoConfiguration IEventManager（gRPC，protocol=grpc）
+DddKafkaAutoConfiguration                  IEventManager（pragmatic-ddd.event.bus=kafka 时）
         │
         ▼
 DddOutboxAutoConfiguration                 执行器 / 存储 / 线程池 / 推送器 / 轮询器 / 命令执行器 / 工作单元工厂
@@ -123,7 +126,8 @@ DddLifecycleAutoConfiguration              容器就绪后按序 start()
 | --- | --- | --- |
 | `DddTransactionAutoConfiguration` | `after = DataSourceTransactionManagerAutoConfiguration.class` | 等官方事务管理器注册完再求值 |
 | `DddOutboxAutoConfiguration` / `DddIdGeneratorAutoConfiguration` | `after = DddTransactionAutoConfiguration.class` | 等 `TransactionOperations` 注册完再求值 |
-| `DddOutboxAutoConfiguration` | `afterName = { DddKafkaAutoConfiguration, DddRocketMqAutoConfiguration }`（字符串全类名） | 等 `IEventSerializer` / `IEventManager` 注册完再求值；用名称而非类引用，避免硬引用 optional 模块 |
+| `DddRocketMqAutoConfiguration` / `DddRocketMqGrpcAutoConfiguration` | `after = DddRocketMqCommonAutoConfiguration.class` | 等协议无关的 `RocketMqProperties` / `IEventSerializer` 注册完再求值 |
+| `DddOutboxAutoConfiguration` | `afterName = { DddKafkaAutoConfiguration, DddRocketMqCommonAutoConfiguration, DddRocketMqAutoConfiguration, DddRocketMqGrpcAutoConfiguration }`（字符串全类名） | 等 `IEventSerializer` / `IEventManager` 注册完再求值；用名称而非类引用，避免硬引用 optional 模块 |
 | `DddCompensationAutoConfiguration` | `after = DddOutboxAutoConfiguration.class` | 它需要装饰 Outbox 的成品（见 §9.7） |
 
 ## 4. 生效条件矩阵（排查首选）
@@ -133,7 +137,9 @@ DddLifecycleAutoConfiguration              容器就绪后按序 start()
 | `DddConfigurationAutoConfiguration` | 无 | 无 | 无 | `IConfigurationSource` |
 | `DddMybatisTypeHandlerAutoConfiguration` | `TypeHandlerContext`、`TypeHandlerAssembler`（均来自 `pragmatic-ddd-mybatis`） | 存在至少一个 `TypeHandlerDeclaration`（方法级条件） | 无 | 唯一的 `TypeHandlerContext`（业务已声明同名 Bean 时退让） |
 | `DddTransactionAutoConfiguration` | `TransactionOperations`、`PlatformTransactionManager` | 存在 `PlatformTransactionManager` | 无 | `TransactionOperations` |
-| `DddRocketMqAutoConfiguration` | `RocketMqEventManager`、`IEventManager` | 存在 `ITopicResolver` | `pragmatic-ddd.event.bus=rocketmq`，**缺省即生效** | `RocketMqProperties`、`IEventSerializer`、`IEventManager` |
+| `DddRocketMqCommonAutoConfiguration` | `RocketMqProperties`、`IEventManager` | 无 | `pragmatic-ddd.event.bus=rocketmq`，**缺省即生效** | `RocketMqProperties`、`IEventSerializer` |
+| `DddRocketMqAutoConfiguration` | `RocketMqEventManager`、`IEventManager` | 存在 `ITopicResolver` | `pragmatic-ddd.event.bus=rocketmq`（缺省）且 `protocol` 缺省或 `remoting` | `IRemotingConsumerSpecProvider`（缺省）、`IEventManager` |
+| `DddRocketMqGrpcAutoConfiguration` | `org.apache.rocketmq.client.apis.ClientServiceProvider`（按类名判定） | 存在 `ITopicResolver` | `pragmatic-ddd.event.bus=rocketmq`（缺省）且 `pragmatic-ddd.event.rocketmq.protocol=grpc` | `IConsumerSpecProvider`（缺省）、`IEventManager` |
 | `DddKafkaAutoConfiguration` | `KafkaEventManager`、`IEventManager` | 存在 `ITopicResolver` | `pragmatic-ddd.event.bus=kafka`（**必须显式**） | `KafkaProperties`、`IEventSerializer`、`IEventManager` |
 | `DddOutboxAutoConfiguration` | `MybatisOutboxStore`、`SqlSessionTemplate` | 同时存在 `SqlSessionTemplate`、`TransactionOperations`、`IEventSerializer`、`IEventManager` | `pragmatic-ddd.outbox.enabled`，缺省生效 | `IOutboxStatementExecutor`、`IOutboxStore`、两个线程池、`EagerOutboxPublisher`、`OutboxRelay`、`OutboxCommandExecutor`、`Supplier<IUnitOfWork>` |
 | `DddIdGeneratorAutoConfiguration` | `DbSegmentAllocator`、`SqlSessionTemplate` | 存在 `SqlSessionTemplate`、`TransactionOperations` | 无（**没有开关**） | `IIdSegmentStatementExecutor`、`IIdSegmentAllocator`、`IdGeneratorRegistry` |
@@ -253,6 +259,7 @@ spring.autoconfigure.exclude=io.pragmatic.ddd.springboot.outbox.DddOutboxAutoCon
 | 键 / 前缀 | 绑定方式 | 备注 |
 | --- | --- | --- |
 | `pragmatic-ddd.event.bus` | `@ConditionalOnProperty` | 取值 `rocketmq`（缺省生效）/ `kafka`（需显式） |
+| `pragmatic-ddd.event.rocketmq.protocol` | `@ConditionalOnProperty` | 取值 `remoting`（缺省）/ `grpc`；gRPC 需 classpath 有 `rocketmq-client-java`（optional，不传递，必须显式引入） |
 | `pragmatic-ddd.outbox.*` | 官方 `@ConfigurationProperties` | `enabled`、`publisher-pool-size`（4）、`poll-interval`（5m）、`grace`（30s）、`batch-size`（200）、`max-attempts`（10）；Duration 支持 ISO-8601 与简单写法（`30s` / `5m`） |
 | `pragmatic-ddd.compensation.enabled` | `@ConditionalOnProperty` | 缺省 true |
 | `pragmatic-ddd.compensation.mode` | `DddCompensationProperties`，默认 `in-memory` | `durable` 时嵌套子块自动装配 WAL 日志与中继；底座缺失时告警回落 `in-memory`（见 §9.4） |
@@ -362,7 +369,7 @@ PostgreSQL 场景需改扫 `.../postgres/*.xml`（三个目录各一份），并
 
 | 问题 | 结论 |
 | --- | --- |
-| starter 里有什么 | 5 个 bridge 适配器 + 9 个 AutoConfiguration + 2 个 Properties + 2 个 SmartLifecycle |
+| starter 里有什么 | 5 个 bridge 适配器 + 11 个 AutoConfiguration + 2 个 Properties + 2 个 SmartLifecycle |
 | 怎么确认某一环没装上 | 查 §4 生效条件矩阵，缺条件即整块静默跳过（无告警） |
 | 怎么关掉某一环 | 声明同类型 Bean（单点）／ `pragmatic-ddd.*.enabled`（整块）／ `spring.autoconfigure.exclude`（整类） |
 | 必须自己给的 Bean | `ITopicResolver`、`IdGeneratorDefinition`、`TypeHandlerDeclaration`、`ICompensableAction`、durable 时的 `ICompensationHandler`、订阅者注册 |
