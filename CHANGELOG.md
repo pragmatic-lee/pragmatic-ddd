@@ -5,7 +5,21 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本遵循 [语义化版本规范](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [3.0.0] — 2026-12-XX
+
+### 升级指引（2.2.0 → 3.0.0，破坏性变更迁移）
+
+本次为 **MAJOR** 版本，含包路径与持久化契约两类破坏性变更，升级前按序处理：
+
+1. **RocketMQ 协议类改包**：`RocketMqGrpcEventManager` 等迁至 `io.pragmatic.ddd.rocketmq.grpc`，`RocketMqEventManager` 等迁至 `io.pragmatic.ddd.rocketmq.remoting`；类名与签名不变，仅改 import。直接替换 jar 会因包路径变化失败，需重新编译。
+2. **仓储消费 `getUpdatedItems()`**：`TrackedList` 新增更新桶，仓储必须消费 `getUpdatedItems()` 并按 **DELETE → UPDATE → INSERT** 顺序落库；模式二（id 预生成）下 `updated + appended` 合并为一次 upsert。不消费会**静默丢更新**，编译期无法发现。
+3. **更新子句排除创建审计**：UPDATE / upsert 的更新子句不得包含 `created_at` / `created_by`，既有行的创建审计保持不变。
+4. **`update(old, new)` 废弃**：同 id 改用 `replace`；换行改用 `removeById` + `append` 或 `clearAndAppend`。
+5. **`replace` 未知 id 改按新增处理**：不加载基线直接 `replace` 一个库中已有的行，会由 UPDATE 变为 INSERT（可能撞唯一键）；改一行须按聚合加载基线，整表物理换行仍走 `clearAndAppend`。
+6. **启用 gRPC 协议**：Spring Boot 接入方设置 `pragmatic-ddd.event.rocketmq.protocol=grpc`，并引入 `rocketmq-client-java`；缺省仍为 `remoting`。
+7. **外部 Producer 注入**：需要复用应用自有 Producer 时声明 `MQProducer` / `Producer` Bean；外部注入的 Producer 由应用自行关闭，框架不再代管。
+8. **自定义消费分组**：实现 `IConsumerSpecProvider`（gRPC）或 `IRemotingConsumerSpecProvider`（Remoting）并声明为 Bean；缺省为单消费组、单 Consumer 订阅全部 topic。
+9. **保留别名**：业务订阅者别名不得使用 `_root_` 与 `__dispatch__`。
 
 ### 破坏性变更：RocketMQ 按协议分包（pragmatic-ddd-rocketmq）
 
@@ -25,6 +39,42 @@
 - **`update(old, new)` 废弃**：同 id 委托 `replace`；异 id 抛 `IllegalStateException`（换行改用 `removeById` + `append` 或 `clearAndAppend`）。
 - **顺序契约**：替换不再改变元素位置（三桶时 `update` 会把元素搬到末尾）。
 - **升级动作**：仓储补 `getUpdatedItems()` 消费；子实体推荐模式二（id 预生成），模式一退回批量 UPDATE + 批量 INSERT 并保证 id 回填。
+
+### 新增
+
+#### 单根分发（扇出根）与启动期路由诊断（pragmatic-ddd-core）
+
+- **新增 `IEventRegistry.registerFanoutRoot(Class)`**：为事件登记单根分发节点后，写库路径只发布一条分发消息，由消费侧扇出到各真实订阅者；未调用的事件行为不变。
+- **注册期约束**：必须在该事件第一个订阅者注册之前调用，否则抛 `IllegalStateException`；重复调用幂等；仅 MQ 实现真实生效，本地实现为 no-op 并输出 WARN。
+- **拓扑改写**：框架创建保留别名 `__dispatch__` 的空处理器节点，将无真依赖的订阅者改挂其下；有真实前置依赖的订阅者保持原拓扑。
+- **启动期校验与诊断**：校验扇出根事件的根订阅者恰为分发节点、分发 topic 可解析（否则 fail-fast）；打印事件 → topic 路由概览、单根拓扑与空扇出告警，并对未显式配置 / 无可用 topic 的事件 WARN。
+- **滚动升级兼容**：分发消息的别名在本实例解析不到时，按本地根订阅者兼容扇出，避免混部期间丢消息；普通别名解析不到仍记录 ERROR 后丢弃。
+- **保留别名**：业务订阅者不得使用 `_root_` / `__dispatch__`。
+
+#### Topic 解析器支持批量分组（pragmatic-ddd-core）
+
+- **新增 `Builder.eventTopic(Class, topic)`**：按事件类型登记 topic，避免类名字面量。
+- **新增 `Builder.eventTopics(topic, Class...)`**：将一组事件批量登记到同一 topic；同一事件登记到两个不同 topic 的分组时构建期失败。
+- **解析优先级**：订阅者级 → 事件级 → 批量分组级 → 全局默认；事件级精确配置覆盖分组配置。
+- **新增 `isExplicitlyConfigured(Class)`**：供启动期路由诊断区分显式配置与全局默认。
+
+#### 消费分组策略可插拔（pragmatic-ddd-rocketmq）
+
+- **gRPC 新增 `IConsumerSpecProvider` / `ConsumerSpec`**：由框架内全量 topic 与统一配置产出消费组名、订阅 topic 集合、`ClientConfiguration` 与重试上限。
+- **Remoting 新增 `IRemotingConsumerSpecProvider` / `RemotingConsumerSpec`**：产出消费组名、订阅 topic 集合、`DefaultMQPushConsumer` 工厂与重试上限。
+- **默认策略**：`SharedConsumerSpecProvider` / `SharedRemotingConsumerSpecProvider` 保持单消费组、单 Consumer 订阅全部 topic；应用声明同类型 Bean 即可按业务域拆分多消费组。
+
+#### Producer 自建 / 外部注入双路径（pragmatic-ddd-rocketmq）
+
+- **两个管理器均支持 `.producer(...)`**：外部注入的 Producer 由应用全权管理，框架只使用、不关闭；未注入时框架自建并在 `shutdown` 回收。
+- **gRPC 新增 `.producerConnection(ClientConfiguration)`**：框架自建 Producer 时可自定义连接参数，缺省仅设置 endpoints。
+
+#### RocketMQ 自动装配三拆分与协议开关（pragmatic-ddd-spring-boot）
+
+- **新增 `DddRocketMqCommonAutoConfiguration`**：产出与协议无关的 `RocketMqProperties` 与默认 `IEventSerializer`，不随协议开关消失。
+- **新增 `DddRocketMqGrpcAutoConfiguration`**：`protocol=grpc` 且 classpath 存在 `rocketmq-client-java` 时装配 gRPC 管理器；SDK 缺失时整块静默跳过。
+- **Remoting 装配保留为默认**：`DddRocketMqAutoConfiguration` 仅在 `protocol=remoting`（缺省）时生效。
+- **新配置项 `pragmatic-ddd.event.rocketmq.protocol`**：取值 `remoting` / `grpc`；`AutoConfiguration.imports` 与 Outbox 装配的 `afterName` 已同步。
 
 ### 修复：`TrackedList.replace` 未知行标识按新增处理（pragmatic-ddd-core）
 
