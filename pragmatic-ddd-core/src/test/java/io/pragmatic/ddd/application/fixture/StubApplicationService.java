@@ -4,6 +4,8 @@ import io.pragmatic.ddd.application.AbstractApplicationService;
 import io.pragmatic.ddd.application.DryRunResult;
 import io.pragmatic.ddd.application.ICommandExecutor;
 import io.pragmatic.ddd.application.IUnitOfWork;
+import io.pragmatic.ddd.application.batch.BatchOptions;
+import io.pragmatic.ddd.application.batch.IBatch;
 import io.pragmatic.ddd.base.AggregateRoot;
 import io.pragmatic.ddd.base.IRule;
 import io.pragmatic.ddd.event.spi.IEventManager;
@@ -37,5 +39,17 @@ public class StubApplicationService extends AbstractApplicationService {
 
     public IUnitOfWork runBeginUnitOfWork() {
         return beginUnitOfWork();
+    }
+
+    /**
+     * 暴露保护方法 beginBatch 供测试直接调用。
+     *
+     * @param <K>     批项键类型
+     * @param <V>     批项产物类型
+     * @param options 执行策略
+     * @return 批次实例
+     */
+    public <K, V> IBatch<K, V> runBeginBatch(BatchOptions options) {
+        return beginBatch(options);
     }
 }

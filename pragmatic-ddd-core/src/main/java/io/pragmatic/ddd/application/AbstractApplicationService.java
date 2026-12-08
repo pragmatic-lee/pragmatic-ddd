@@ -1,5 +1,8 @@
 package io.pragmatic.ddd.application;
 
+import io.pragmatic.ddd.application.batch.Batch;
+import io.pragmatic.ddd.application.batch.IBatch;
+import io.pragmatic.ddd.application.batch.BatchOptions;
 import io.pragmatic.ddd.base.AggregateRoot;
 import io.pragmatic.ddd.base.IRule;
 import io.pragmatic.ddd.event.spi.IEventManager;
@@ -86,5 +89,17 @@ public abstract class AbstractApplicationService {
      */
     protected IUnitOfWork beginUnitOfWork() {
         return unitOfWorkFactory.get();
+    }
+
+    /**
+     * 创建批处理批次：批处理继承当前服务注入的命令执行器及其一致性语义。
+     *
+     * @param <K>     批项键类型
+     * @param <V>     批项成功产物类型
+     * @param options 执行策略
+     * @return 新的批次实例
+     */
+    protected <K, V> IBatch<K, V> beginBatch(BatchOptions options) {
+        return new Batch<>(this.commandExecutor, options);
     }
 }
