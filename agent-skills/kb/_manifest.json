@@ -78,8 +78,8 @@
       "id": "bp.order-rule-pattern",
       "path": "bp/order-rule-pattern.md",
       "source": "documentation/best-practices/order-rule-pattern.md",
-      "source_sha": "7bf59580cd121e6e8e1962e97e0a06f52b709761b9b808f99fac1ea108906cb4",
-      "product_sha": "bd7d80ff1b3ee24e100f87d391f81abecda1efefb6ea4e4ce263db7b80ef476a",
+      "source_sha": "ff358e225046e57e64fcc9810e5d33fb4a1546d0ef12f6909e58e92acc312a60",
+      "product_sha": "fffb5a5224a2e315e362d0d73c3249e5dcd59f51d47bcf62718f36740ded4912",
       "source_kind": "file"
     },
     {
@@ -288,8 +288,8 @@
         "documentation/best-practices/dependency-declaration.md",
         "documentation/best-practices/broadcast.md"
       ],
-      "source_sha": "610d31e189939a5978fb08bb4d187f1ee553567c74e7b86cb749873bc2d13389",
-      "product_sha": "ae97609c33a18fae4940d564691aa06f995e92ee6874015c391e714331633847"
+      "source_sha": "bdb708e4298ccead8cad2f96583d7edf062c783f025f4edd777c7943322172fb",
+      "product_sha": "4dc65c666c6c2dd7c65e53477792b79841683ea269043b9ff5a00b1fc18c398a"
     },
     {
       "id": "kb.api-contract",

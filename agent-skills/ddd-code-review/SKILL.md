@@ -94,7 +94,7 @@ description: 评审 Pragmatic DDD 生成/手写代码的「类合规」——逐
 | 维度 | 核对项（来自硬约束表；条数与全文以 `../kb/hard-constraints.md` 为准） |
 | --- | --- |
 | 注册表 | 1 子类 public + 单例；2 localCode/code 唯一且与字段名一致，规则消息码带聚合前缀 + 全大写下划线；操作常量类型 `EntityOperation`、声明最终子类 |
-| 规则容器 | 3 无状态，仅注入领域服务契约（本聚合仓储仅按需用于 `supplyOldEntity`，不得注入其他聚合仓储/RPC）；20 命名 `{Agg}Rule` / `{Agg}RuleRegistry`，不变量在覆写 `public void init()` 中注册且构造器调一次；21 外部校验契约实现只取数转 `RuleCheckResult`、不重复判定，应用服务不写 if 校验 |
+| 规则容器 | 3 无状态，仅注入领域服务契约（本聚合仓储仅按需用于 `supplyOldEntity`，不得注入其他聚合仓储/RPC）；20（阻断）命名 `{Agg}Rule` / `{Agg}RuleRegistry`（注册表 public + 私有构造 + INSTANCE）；20 的「不变量在覆写 `public void init()` 注册、构造器调一次、不降 protected、不另造私有 registerRules()」为提醒级、不阻断；21 外部校验契约实现只取数转 `RuleCheckResult`、不重复判定，应用服务不写 if 校验 |
 | 充血方法 | 4 无 if+throw 守卫；5 先 recordOperation 后 collectEvent |
 | 事件 | 6 延迟事件写法；7 过去式 + buildEvent + 事件值分级（判断用值、写入回源、不带整份快照、不代发其他聚合事实） |
 | Lombok | 8 聚合根/事件禁用 @Data/@Builder，仅 Getter+Setter(PROTECTED)+NoArgsConstructor(PROTECTED) |
@@ -148,8 +148,8 @@ bash scripts/review-precheck.sh --root . src/main/java
 1. **报告头**：评审对象与文件清单、评审范围依据（用户指定 / `git diff` / ② §8 / 仅已给文件）、证据模式（完整上下文 / 片段）、评审基准（`kb_version` + 消费坐标口径）、是否提供 ②③④。
 2. **覆盖矩阵**：每条硬约束 / E 项 / 对账项一行 → 状态（五态之一）+ 证据（`文件:行号` 或文档节号）+ 修复建议 + 修复后需复核项；N/A 写理由；待人工确认写需补文件；已接受写判决条目。
 3. **分类汇总**：
-   - **阻断项（Blocking）**：违反硬约束（1~27 + E 系列）的**阻断部分**，且不属于存量降级、未被 ④ 判决接受；必须修复后重新评审。硬约束 22 的「覆写模板方法」子项已降为提醒级（见下方「提醒级规则」），不计入阻断。
-   - **建议项（Advisory）**：可改进但不阻断（如命名风格）；存量降级项；以及**提醒级项**（约束 22 的覆写模板方法子项）。
+   - **阻断项（Blocking）**：违反硬约束（1~27 + E 系列）的**阻断部分**，且不属于存量降级、未被 ④ 判决接受；必须修复后重新评审。硬约束 20 的「init 初始化机制」子项、22 的「覆写模板方法」子项已降为提醒级（见下方「提醒级规则」），不计入阻断。
+   - **建议项（Advisory）**：可改进但不阻断（如命名风格）；存量降级项；以及**提醒级项**（约束 20 的 init 初始化机制子项、约束 22 的覆写模板方法子项）。
    - **待人工确认项**：逐条列缺件 / 需确认问题。
    - **已接受判决**：命中 ④ 判决名单的条目（引用条目，不重议）。
 4. **结论门槛**：
@@ -207,12 +207,15 @@ bash scripts/review-precheck.sh --root . src/main/java
 - 「新建 / 本轮新增类」判定依据（按优先级）：用户显式指定范围 > `git diff` 变更/新增文件 > ② §8 改动清单 > 无依据时全标「待人工确认（范围依据不足）」，不以猜测降级。
 - 若 ④ 判决名单 `docs/design/aggregates/{agg}/accepted.md` 已登记该现状 → 标「已接受（按判决不重议）」，不判阻断，也不重复提迁移建议。
 
-**提醒级规则（硬约束 22 的覆写模板子项，恒不阻断）**：
+**提醒级规则（硬约束 20 / 22 的指定子项，恒不阻断）**：
 
-- 约束 22 分两级判定：**阻断部分** = 仓储注入类型与两层结构（注入 `Abstract{Agg}Repository` 或可选端口、不注入基础设施实现、抽象基类 → 实现的两层继承）；**提醒部分** = 「只实现 `doInsert` / `doUpdate` / `doRemove`、不覆写 `save` / `insert` / `update` / `remove`」。
-- 覆写 `save()` / `insert()` / `update()` / `remove()` 绕过父类模板（典型：自行调 `triggerDataSyncHook()` 再 `doXxx()`）→ 覆盖矩阵约束 22 行状态记「违反」但归**建议项（Advisory）**，标 `文件:行号` + 证据 + 修复建议（「改由 `AbstractRepository` 模板统一触发钩子」），**不计入阻断项、不影响结论门槛**。
-- 仍需在报告写明该项，供人工判断是否接受现状（绕过钩子可能导致异构同步事件漏收集）；但不得因该项把结论判为「不通过」。
-- 预检脚本 `review-precheck.sh` 对覆写方法的命中输出仅为候选级别，复核时按本规则归建议项，不得升格为阻断。
+- **约束 20 分两级判定**：**阻断部分** = 规则容器 / 注册表命名与结构（`{Agg}Rule extends EntityRule`、`{Agg}RuleRegistry extends BrokenRuleRegistry` 且 public + 私有构造 + INSTANCE）；**提醒部分** = 「全部不变量在覆写 `public void init()` 中 `addRule`、构造器调一次 `init()`、`init()` 不降为 `protected`、不另造私有 `registerRules()`」。
+  - 命中「私有 `registerRules()` / 无 `public void init()` / 构造器未调 `init()`」→ 覆盖矩阵约束 20 行记「违反」但归**建议项（Advisory）**，标 `文件:行号` + 修复建议（「改由 `public void init()` 注册并在构造器调一次」），**不阻断、不影响结论门槛**。
+  - 需在报告写明风险供人工判断：框架 `EntityRule.reset()` 会清空规则后调 `init()`，若规则注册在私有方法里，`reset()` 后规则集可能为空导致校验通过；构造后规则本身是齐全的，仅 `reset()` 场景受影响。
+- **约束 22 分两级判定**：**阻断部分** = 仓储注入类型与两层结构（注入 `Abstract{Agg}Repository` 或可选端口、不注入基础设施实现、抽象基类 → 实现的两层继承）；**提醒部分** = 「只实现 `doInsert` / `doUpdate` / `doRemove`、不覆写 `save` / `insert` / `update` / `remove`」。
+  - 覆写 `save()` / `insert()` / `update()` / `remove()` 绕过父类模板（典型：自行调 `triggerDataSyncHook()` 再 `doXxx()`）→ 覆盖矩阵约束 22 行记「违反」但归**建议项（Advisory）**，标 `文件:行号` + 修复建议（「改由 `AbstractRepository` 模板统一触发钩子」），**不阻断、不影响结论门槛**。
+- 上述提醒级项均仍需写入报告「建议项（Advisory）」，供人工判断是否接受现状；但不得因这些项把结论判为「不通过」。
+- 预检脚本 `review-precheck.sh` 对这些子项的命中输出仅为候选级别，复核时按本规则归建议项，不得升格为阻断。
 
 ### 步骤 4：边界声明（重要）
 
@@ -257,7 +260,7 @@ bash scripts/review-precheck.sh --root . src/main/java
 ## 防幻觉
 
 - 评审依据：`../kb/hard-constraints.md`（唯一红线基准，条数以卡为准，含 1~27 + E 系列）+ `../kb/api-contract.md`（符号权威）+ `../kb/bp/aggregate-structure.md`（包落点判据表）+ 步骤 1 路由表加载的对应 BP 卡；不引用框架不存在的约定。
-- **阻断只按硬约束表的阻断部分判**；硬约束 22 的覆写模板子项已降为提醒级、不计阻断；bp 卡与判据表里更细的表述用于**给修复建议**，不额外升格为阻断项。
+- **阻断只按硬约束表的阻断部分判**；硬约束 20 的 init 初始化子项、22 的覆写模板子项已降为提醒级、不计阻断；bp 卡与判据表里更细的表述用于**给修复建议**，不额外升格为阻断项。
 - 证据不足不得臆断为「通过」；跨文件结论必须有对应文件依据；④ 判决引用必须给出条目，不得凭空扩大「已接受」范围。
 - `scripts/review-precheck.sh` 输出仅为候选，不得直接当阻断项或「通过」依据；须回查硬约束表与证据后定态。
 - N/A 必须写理由；按需约束 19 无 `registerFanoutRoot` 才可判 N/A，不得以「没看到」代替核对。
@@ -266,6 +269,6 @@ bash scripts/review-precheck.sh --root . src/main/java
 ## 验收（本 Skill 清单）
 
 - A3 逐条核对全量硬约束（1~27，含多模块约束 18 与按需约束 19）+ E 系列，覆盖矩阵无缺项；片段模式正确标记「待人工确认」并列出需补文件；零遗漏、零误判、零幻觉符号。
-- 存量降级（仅 15、E4）、约束 22 覆写模板子项的提醒级规则与 ④ 判决处理符合步骤 3 规则；覆写 save/insert/update/remove 只记建议项、不计阻断、不影响结论门槛；结论三分（合规通过 / 有条件通过 / 不通过）门槛正确；报告包含固定模板全部区块。
+- 存量降级（仅 15、E4）、约束 20 init 初始化子项与 22 覆写模板子项的提醒级规则、④ 判决处理符合步骤 3 规则；私有 registerRules() / 无 public init()、覆写 save/insert/update/remove 只记建议项、不计阻断、不影响结论门槛；结论三分（合规通过 / 有条件通过 / 不通过）门槛正确；报告包含固定模板全部区块。
 - 对账扩展（② §2–§8 / ③ §2–§6）在提供 ②③ 时逐项输出符合 / 偏离 / 无法核对；复审模式正确输出 resolved / unresolved / regressed / new。
 - A6 已知违规代码对照「角色评审 vs Skill 评审」阻断项召回率一致（样例由项目/流水线自备；阶段 3 可选）。

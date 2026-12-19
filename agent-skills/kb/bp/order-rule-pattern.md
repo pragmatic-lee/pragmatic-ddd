@@ -48,7 +48,7 @@ public interface IOrderCustomerPermissionService extends IDomainService {
 
 ### 3.3 规则容器
 
-**唯一权威命名与初始化入口**：规则容器 `{聚合}Rule extends EntityRule<{聚合}>`、注册表 `{聚合}RuleRegistry extends BrokenRuleRegistry`，规则统一在覆写的 **`public void init()`** 中 `addRule`。`init()` 是框架钩子（`IRuleBuild` 的 public 方法，`EntityRule.reset()` 会调用它重建规则），因此必须 `public`，不可降为 `protected`，也不要另造私有 `registerRules()`——否则 `reset()` 后规则不会重建。构造器可主动调一次 `init()` 完成首次注册。
+**命名统一 + 初始化推荐写法**：规则容器 `{聚合}Rule extends EntityRule<{聚合}>`、注册表 `{聚合}RuleRegistry extends BrokenRuleRegistry` 的命名全库统一。初始化**推荐**把全部不变量放在覆写的 **`public void init()`** 中 `addRule`，构造器主动调一次 `init()` 完成首次注册。`init()` 是框架钩子（`IRuleBuild` 的 public 方法，`EntityRule.reset()` 清空规则后调用它重建）：若改用私有 `registerRules()`、`init()` 降为 `protected` 或构造器未调 `init()`，构造后规则仍齐全，但 `reset()` 后规则集为空、校验被绕过。评审对这类初始化写法只记建议项、不阻断（硬约束 20 提醒部分）；确认不触发 `reset()` 可保留现状。
 
 构造器注入所需外部契约；如需新旧对比（`supplyOldEntity`），可再注入**本聚合仓储** `Abstract{Agg}Repository`（或项目自选的 `I{Agg}Repository` 端口）读取旧快照——这正是规则容器唯一允许注入仓储的用途，不要注入其他聚合的仓储。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据调用注入契约。
 
@@ -67,7 +67,7 @@ public class OrderRule extends EntityRule<Order> {
     }
 
     @Override
-    public void init() {                   // 框架钩子，必须 public
+    public void init() {                   // 框架钩子，推荐 public（reset() 依赖它重建）
         this.addRule(
                 EntityRule.of(order -> RuleCheckResult.of(
                         order.getTotalAmount() != null
@@ -187,7 +187,7 @@ if (!order.satisfiesRule(orderRule)) {
 | 注册表类包级私有 | 类必须 `public` |
 | 业务方法内联 `if (!amount>0) throw` | 不变量集中 `OrderRule.init()` |
 | 规则容器里 `@Autowired` 其他聚合仓储 / RPC | 经构造器注入领域服务契约（本聚合仓储仅可按需注入用于 `supplyOldEntity`） |
-| `init()` 写成 `protected` / 另造私有 `registerRules()` | 框架钩子 `public void init()`，构造器主动调一次 `init()`；`reset()` 时也会重建 |
+| `init()` 写成 `protected` / 另造私有 `registerRules()` | 推荐框架钩子 `public void init()` + 构造器调一次（`reset()` 时也会重建）；违反仅记建议项、不阻断，确认不触发 `reset()` 可保留现状 |
 | 走 `execute()` 的用例又手动调 `satisfiesRule` / 抛异常 | 模板已内置校验与抛异常，应用服务只传规则容器、不再手动调用；仅非模板路径才自行两步 |
 | 外部校验契约实现里重复判定不变量 | 契约实现只取数并转换为 `RuleCheckResult`，判定逻辑留在规则容器 `addRule` |
 | 激活条件写在契约实现里 | 在 `addRule(..., IActiveRuleCondition)` 声明 |

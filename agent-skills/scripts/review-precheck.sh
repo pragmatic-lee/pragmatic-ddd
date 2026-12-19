@@ -17,7 +17,7 @@
 #   17      订阅契约命名 / 实现存在与命名 / 注册别名常量与注册表落点
 #   18      多模块 pom 依赖方向
 #   19      扇出根位次 / 保留别名
-#   20      规则容器命名 / public init() / 构造器调用 / 注册表命名
+#   20      规则容器/注册表命名与结构（阻断） / public init() 与构造器调用（提醒级，不阻断）
 #   22      仓储实现落位 / 应用层注入领域抽象基类（或可选端口，阻断） / 覆写 save/insert/update/remove（提醒级，不阻断）
 #   23      IDependency 实现落位（DependencyAdapter vs GatewayAdapter/ClientAdapter）
 #   25      广播订阅者落位 / 命名 / 显式注册
@@ -302,15 +302,15 @@ def scan(paths):
                 add("20", "规则容器命名应为 {Agg}Rule", info, 1, name)
             for idx, line in enumerate(lines, 1):
                 if re.search(r"\b(?:protected|private)\s+void\s+init\s*\(", line):
-                    add("20", "规则容器 init() 必须是 public（框架钩子，reset() 依赖它重建规则）", info, idx, line)
+                    add("20", "【提醒级/Advisory，不阻断】规则容器 init() 建议为 public（reset() 依赖它重建规则）", info, idx, line)
                 if re.search(r"\bregisterRules\s*\(", line):
-                    add("20", "规则容器不得另造私有 registerRules()，应在 public void init() 中 addRule", info, idx, line)
+                    add("20", "【提醒级/Advisory，不阻断】规则容器建议不要另造私有 registerRules()，改在 public void init() 中 addRule", info, idx, line)
             if not re.search(r"public\s+void\s+init\s*\(", text):
-                add("20", "规则容器需覆写 public void init() 注册不变量", info, 1, "")
+                add("20", "【提醒级/Advisory，不阻断】规则容器建议覆写 public void init() 注册不变量", info, 1, "")
             else:
                 without_decl = re.sub(r"public\s+void\s+init\s*\([^)]*\)", "", text)
                 if not re.search(r"\binit\s*\(\s*\)\s*;", without_decl):
-                    add("20", "规则容器构造器需主动调用一次 init()", info, 1, "")
+                    add("20", "【提醒级/Advisory，不阻断】规则容器构造器建议主动调用一次 init()", info, 1, "")
             # 3 inject only own Abstract{Agg}Repository (or optional I{Agg}Repository)
             own = name[:-4] if name and name.endswith("Rule") else ""
             allowed = {"Abstract" + own + "Repository", "I" + own + "Repository"} if own else set()

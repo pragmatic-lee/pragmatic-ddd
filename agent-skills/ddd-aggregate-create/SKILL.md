@@ -54,7 +54,7 @@ description: 按 Pragmatic DDD 规范从零生成一个完整聚合：聚合根�
 
 - 操作注册表 `{Agg}OperationRegistry extends OperationRegistry`：`public` 子类 + `private` 构造 + `INSTANCE` + `EntityOperation.of(code, desc)`；常量声明在最终子类，`code` 全大写下划线（硬约束 1、§5）。
 - 规则注册表 `{Agg}RuleRegistry extends BrokenRuleRegistry`：`public` 子类 + `private` 构造 + `INSTANCE` + `MessageCode.of(localCode, desc)`；消息码带聚合前缀 + 全大写下划线（如 `ORDER_AMOUNT_POSITIVE`），`localCode` 唯一且与常量名一致（硬约束 1、2、20）。
-- 规则容器 `{Agg}Rule extends EntityRule<{Agg}>`：无状态，全部不变量在覆写的 `public void init()` 中 `addRule(ICheckRule, MessageCode[, IActiveRuleCondition])`，构造器主动调一次 `init()`（硬约束 20）；激活条件写第三参；容器仅注入领域服务契约，本聚合仓储仅供 `supplyOldEntity` 读取旧快照（硬约束 3，见 `kb/bp/order-rule-pattern.md`）。
+- 规则容器 `{Agg}Rule extends EntityRule<{Agg}>`：无状态，推荐全部不变量在覆写的 `public void init()` 中 `addRule(ICheckRule, MessageCode[, IActiveRuleCondition])`、构造器主动调一次 `init()`（硬约束 20 提醒部分，仅记建议项不阻断）；激活条件写第三参；容器仅注入领域服务契约，本聚合仓储仅供 `supplyOldEntity` 读取旧快照（硬约束 3，见 `kb/bp/order-rule-pattern.md`）。
 - 领域事件 `{Agg}{Op}Event extends BaseDomainEvent` **落 `domain/{agg}/event/`**（硬约束 15）：过去式命名、`buildEvent` 工厂、携带聚合标识 + 订阅方判断所需少量状态/属性值（判断直接用、写入回源），不带整份业务快照、不替其他聚合发事实（硬约束 7）；禁用 `@Data`/`@Builder`（硬约束 8）；延迟事件 `() -> XxxEvent.buildEvent(this)`（硬约束 6）。
 
 ### 步骤 4：生成应用层 + 仓储抽象

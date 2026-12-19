@@ -15,7 +15,7 @@
 ::: tip
 本范式是校验规则的**标准组织方式**：规则容器命名 `{聚合}Rule`、注册表命名 `{聚合}RuleRegistry`，规则在覆写的 `public void init()` 中注册，通过构造器接收领域服务契约。
 
-> ⚠️ **唯一权威命名与初始化入口**（全库统一，其他写法均为存量）：规则容器 `{聚合}Rule extends EntityRule<{聚合}>`、注册表 `{聚合}RuleRegistry extends BrokenRuleRegistry`，规则统一在 **`public void init()`** 中 `addRule`。`init()` 是框架钩子（`IRuleBuild` 的 public 方法，`EntityRule.reset()` 会调用它重建规则），因此必须 `public`，不可降为 `protected`，也不要另造私有 `registerRules()`——否则 `reset()` 后规则不会重建。构造器里可主动调一次 `init()` 完成首次注册（见 quick-start）。
+> ⚠️ **命名与初始化入口**（命名全库统一；初始化写法为推荐、非强制）：规则容器 `{聚合}Rule extends EntityRule<{聚合}>`、注册表 `{聚合}RuleRegistry extends BrokenRuleRegistry` 的命名是统一约定。初始化**推荐**把全部不变量放在覆写的 **`public void init()`** 中 `addRule`，构造器主动调一次 `init()` 完成首次注册（见 quick-start）。原因是 `init()` 是框架钩子（`IRuleBuild` 的 public 方法，`EntityRule.reset()` 会清空规则后调用它重建）：若规则注册在私有 `registerRules()`、`init()` 降为 `protected` 或构造器未调 `init()`，构造后规则仍齐全，但一旦调用 `reset()` 规则集就会为空、校验被绕过。评审对这类初始化写法只记建议项、不阻断；如项目确认不会触发 `reset()`，可保留现状。
 :::
 
 ## 2. 命名与包结构
@@ -102,7 +102,7 @@ public interface IOrderCustomerPermissionService extends IDomainService {
 
 ### 4.3 规则容器
 
-继承 `EntityRule<Order>`，构造器注入所需外部契约，在覆写的 `public void init()` 中通过 `addRule` 注册全部不变量（`init()` 是框架钩子，`reset()` 时会被调用重建规则，故必须 `public`）。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据的规则调用注入契约的方法。
+继承 `EntityRule<Order>`，构造器注入所需外部契约，推荐在覆写的 `public void init()` 中通过 `addRule` 注册全部不变量（`init()` 是框架钩子，`reset()` 时会被调用重建规则；不采用此写法时构造后规则仍齐全，但 `reset()` 场景会失效，属建议项、不阻断）。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据的规则调用注入契约的方法。
 
 ```java
 public class OrderRule extends EntityRule<Order> {
