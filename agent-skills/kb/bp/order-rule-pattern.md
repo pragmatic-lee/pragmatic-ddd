@@ -50,16 +50,16 @@ public interface IOrderCustomerPermissionService extends IDomainService {
 
 **唯一权威命名与初始化入口**：规则容器 `{聚合}Rule extends EntityRule<{聚合}>`、注册表 `{聚合}RuleRegistry extends BrokenRuleRegistry`，规则统一在覆写的 **`public void init()`** 中 `addRule`。`init()` 是框架钩子（`IRuleBuild` 的 public 方法，`EntityRule.reset()` 会调用它重建规则），因此必须 `public`，不可降为 `protected`，也不要另造私有 `registerRules()`——否则 `reset()` 后规则不会重建。构造器可主动调一次 `init()` 完成首次注册。
 
-构造器注入所需外部契约；如需新旧对比（`supplyOldEntity`），可再注入**本聚合仓储** `I{Agg}Repository` 读取旧快照——这正是规则容器唯一允许注入仓储的用途，不要注入其他聚合的仓储。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据调用注入契约。
+构造器注入所需外部契约；如需新旧对比（`supplyOldEntity`），可再注入**本聚合仓储** `Abstract{Agg}Repository`（或项目自选的 `I{Agg}Repository` 端口）读取旧快照——这正是规则容器唯一允许注入仓储的用途，不要注入其他聚合的仓储。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据调用注入契约。
 
 ```java
 public class OrderRule extends EntityRule<Order> {
 
     private final IOrderCustomerPermissionService customerPermissionService;
-    private final IOrderRepository orderRepository;   // 仅用于 supplyOldEntity 旧快照
+    private final AbstractOrderRepository orderRepository;   // 仅用于 supplyOldEntity 旧快照
 
     public OrderRule(IOrderCustomerPermissionService customerPermissionService,
-                     IOrderRepository orderRepository) {
+                     AbstractOrderRepository orderRepository) {
         super();
         this.customerPermissionService = customerPermissionService;
         this.orderRepository = orderRepository;
@@ -176,7 +176,7 @@ if (!order.satisfiesRule(orderRule)) {
 
 - **failFast 与短路**：`EntityRule` 默认 `failFast=true`，遇首条失败即中止；需一次性返回全部字段错误时用 `new EntityRule<>(false)` 收集全部违反。
 - **内部不变量 vs 外部依赖校验**：仅访问聚合自身字段 → `EntityRule.of(...)` 直接写；需查库/RPC/依赖其他聚合 → 声明 `I{聚合}{目标}Service` 契约 + 注入实现。
-- **带旧数据对比**：覆盖 `requireOldEntity()` 返回 `true` 并实现 `supplyOldEntity(order)`，规则 Lambda 第二参 `old` 即旧实体快照；`old` 为 `null` 代表新建，规则内必须空判断；`supplyOldEntity` 每次 `satisfiesRule` 执行一次；其数据来源可注入**本聚合** `I{Agg}Repository` 的 `findById`（容器唯一允许注入仓储的用途，不要注入其他聚合仓储或 RPC）。
+- **带旧数据对比**：覆盖 `requireOldEntity()` 返回 `true` 并实现 `supplyOldEntity(order)`，规则 Lambda 第二参 `old` 即旧实体快照；`old` 为 `null` 代表新建，规则内必须空判断；`supplyOldEntity` 每次 `satisfiesRule` 执行一次；其数据来源可注入**本聚合** `Abstract{Agg}Repository`（或项目自选的 `I{Agg}Repository` 端口）的 `findById`（容器唯一允许注入仓储的用途，不要注入其他聚合仓储或 RPC）。
 - **无状态与线程安全**：构造后不变更字段，`EntityRule.of` 的 Lambda 无状态，可 `@Component` 单例共享，无需 `prototype`。
 - **规则校验入口边界**：走 `execute()` / `UnitOfWork` 时模板已自动完成「校验 → 抛异常」，应用服务不得重复调用 `satisfiesRule` / `throwBrokenRule*Exception()`；只有非模板路径（如只读试算）才自行两步。
 

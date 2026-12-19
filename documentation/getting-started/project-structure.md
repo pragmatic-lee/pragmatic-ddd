@@ -86,7 +86,7 @@ domain/{agg}/
 │   └── valueobject/                # 值对象
 │       ├── Address.java
 │       └── Money.java
-├── repository/IOrderRepository.java          # 继承 IRepository<ID, T>
+├── repository/AbstractOrderRepository.java   # 继承 AbstractRepository<ID, T>，注入用（可选再抽 IOrderRepository 端口）
 ├── projection/                     # 投影子系统：读模型视图形态 + 源端口 + 查询条件族
 │   ├── IOrderProjection.java        # sealed 基类，实现 IAggregateProjection（含 id+version+子实体）
 │   ├── OrderSummaryProjection.java  # permits 于 IOrderProjection
@@ -253,7 +253,7 @@ public class OrderReadService implements IQueryApplicationService { ... }
 infrastructure/
 ├── persistent/order/                       # 持久化（类型 / 聚合）
 │   ├── repository/
-│   │   ├── OrderRepository.java            # 实现 IOrderRepository（不加 Impl 后缀）
+│   │   ├── OrderRepository.java            # 继承 AbstractOrderRepository（不加 Impl 后缀）
 │   │   └── OrderMapper.java                # MyBatis Mapper
 │   └── projection/
 │       ├── projector/                       # 聚合 → 投影（纯映射）

@@ -18,7 +18,7 @@
 #   18      多模块 pom 依赖方向
 #   19      扇出根位次 / 保留别名
 #   20      规则容器命名 / public init() / 构造器调用 / 注册表命名
-#   22      仓储实现落位 / 不覆写 save/insert/update/remove / 应用层注入端口
+#   22      仓储实现落位 / 不覆写 save/insert/update/remove / 应用层注入领域抽象基类（或可选端口）
 #   23      IDependency 实现落位（DependencyAdapter vs GatewayAdapter/ClientAdapter）
 #   25      广播订阅者落位 / 命名 / 显式注册
 #   27      仓储/聚合上不得加 @Transactional
@@ -311,14 +311,15 @@ def scan(paths):
                 without_decl = re.sub(r"public\s+void\s+init\s*\([^)]*\)", "", text)
                 if not re.search(r"\binit\s*\(\s*\)\s*;", without_decl):
                     add("20", "规则容器构造器需主动调用一次 init()", info, 1, "")
-            # 3 inject only own I{Agg}Repository
+            # 3 inject only own Abstract{Agg}Repository (or optional I{Agg}Repository)
             own = name[:-4] if name and name.endswith("Rule") else ""
+            allowed = {"Abstract" + own + "Repository", "I" + own + "Repository"} if own else set()
             for tname in sorted(info["injected_types"]):
                 if tname.endswith("Repository") and own and tname != "IRepository":
-                    if tname != "I" + own + "Repository":
+                    if tname not in allowed:
                         add(
                             "3",
-                            f"规则容器仅可按需注入本聚合 I{own}Repository 供 supplyOldEntity（发现 {tname}）",
+                            f"规则容器仅可按需注入本聚合 Abstract{own}Repository（或可选端口 I{own}Repository）供 supplyOldEntity（发现 {tname}）",
                             info,
                             1,
                             tname,
@@ -374,8 +375,9 @@ def scan(paths):
             for tname in sorted(info["injected_types"]):
                 if tname.endswith(("Source", "Projector", "Reducer", "Client")):
                     add("16", f"写侧禁止注入投影源 / Projector / Reducer / ES·Redis 客户端（发现 {tname}）", info, 1, tname)
-                if tname.endswith("Repository") and not tname.startswith("I"):
-                    add("22", f"写侧仓储须注入领域端口 I{{Agg}}Repository（发现实现类 {tname}）", info, 1, tname)
+                if tname.endswith("Repository") and tname != "IRepository" \
+                        and not tname.startswith("Abstract") and not tname.startswith("I"):
+                    add("22", f"写侧仓储须注入领域抽象基类 Abstract{{Agg}}Repository（或可选端口 I{{Agg}}Repository），不注入基础设施实现（发现 {tname}）", info, 1, tname)
                 if tname.endswith("ReadService"):
                     add("16", "写读服务互不注入（写侧出现 ReadService 依赖）", info, 1, tname)
         if info["is_read_service"]:

@@ -86,7 +86,7 @@
 ```text
 步骤 0  S2 建骨架        → 在仓库外临时目录（/tmp/order-agg-regenerated/）跑 ddd-aggregate-scaffold，生成 domain/order、application/order、infrastructure/order 三层空包
 步骤 1  S4 澄清         → 按 Order 现有语义产出生成计划（类清单），人工确认
-步骤 2  S4 领域层       → 操作注册表 → 规则注册表 → 参数/值对象/枚举 → 聚合根 Order/OrderItem → 事件 → 规则容器 OrderRule → 仓储抽象 IOrderRepository
+步骤 2  S4 领域层       → 操作注册表 → 规则注册表 → 参数/值对象/枚举 → 聚合根 Order/OrderItem → 事件 → 规则容器 OrderRule → 仓储抽象基类 AbstractOrderRepository
 步骤 3  S4 应用层       → 各 {Action}Input → OrderFactory / {Action}Updater → OrderRuleConfig → OrderWriteService
 步骤 4  S4 仓储骨架     → AbstractOrderRepository + OrderRepository（MyBatis，SQL 占位待补）
 步骤 5  S4 自检         → 逐条核对 hard-constraints 14 条 + E1~E3；mvn compile 通过
@@ -108,7 +108,7 @@
 | `OrderRule` | `domain/order/rule` | `…/domain/order/rule/OrderRule.java` |
 | `OrderCreatedEvent` / `OrderXxxEvent` | `domain/order/event` | `…/domain/order/event/*Event.java` |
 | 参数对象 / 值对象 / 枚举 | `domain/order/param`、`model/valueobject`、`model/enums` | `…/domain/order/param`、`model/valueobject`、`model/enums` |
-| `IOrderRepository` | `domain/order/repository` | `…/domain/order/repository/IOrderRepository.java` |
+| `AbstractOrderRepository` | `domain/order/repository` | `…/domain/order/repository/AbstractOrderRepository.java` |
 | `{Action}Input` | `application/order/input` | `…/application/order/input/*Input.java` |
 | `OrderFactory` / `{Action}Updater` | `application/order/factory`、`updater` | `…/application/order/factory`、`updater` |
 | `OrderRuleConfig` | `application/order/rule` | `…/application/order/rule/OrderRuleConfig.java` |
@@ -177,7 +177,7 @@ A5 不依赖仓库内 install，需先把框架装到本地 Maven 仓库：
 各环节要点：
 
 - **S1**：确认用户确实要「新建工程」而非接入已有工程；勾选的集成包决定后续 S3 配置项与 `pom.xml` 依赖。
-- **S3**：配置项与建表 SQL 不进 S4 生成范围；S3 输出后 S4 才能引用 `IOrderRepository` 等抽象（领域层不依赖具体实现）。
+- **S3**：配置项与建表 SQL 不进 S4 生成范围；S3 输出后 S4 才能引用 `AbstractOrderRepository` 等抽象（领域层不依赖具体实现）。
 - **S4**：与 A4 同基准（14 条硬约束 + E1~E3）；聚合内 `domain/{agg}` 零基础设施导入（约束 9）。
 - **S6**：投影层枚举字段统一转 `int/Integer/String`（E3），不外漏枚举类型；投影属读侧，不污染写仓储（仓储设计原则）。
 - **S7 / 角色**：强制只读、零写入（角色 `git status` 无改动）；逐条核对 `hard-constraints.md` + `api-contract.md` 防幻觉。

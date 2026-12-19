@@ -92,7 +92,7 @@ eventManager.start();
 TransactionOperations txOps = new SpringTransactionOperations(platformTransactionManager);
 
 CommandExecutor executor = new CommandExecutor(eventManager, txOps);
-IOrderRepository repository = new OrderRepository();   // 注入领域端口，实现由组合根装配
+AbstractOrderRepository repository = new OrderRepository();   // 注入领域抽象基类，实现由组合根装配
 OrderRule rule = new OrderRule();
 
 Order order = new Order(1L, "张三", 100);
@@ -166,13 +166,13 @@ DryRunResult result = unitOfWork.tryCommit();   // 零副作用，返回聚合�
 ```java
 public class OrderApplicationService extends AbstractApplicationService {
 
-    private final IOrderRepository orderRepository;   // 注入领域端口，不注入基础设施具体实现
+    private final AbstractOrderRepository orderRepository;   // 注入领域抽象基类，不注入基础设施具体实现
     private final OrderRule orderRule;
 
     public OrderApplicationService(IEventManager eventManager,
                                    ICommandExecutor commandExecutor,
                                    Supplier<IUnitOfWork> unitOfWorkFactory,
-                                   IOrderRepository orderRepository,
+                                   AbstractOrderRepository orderRepository,
                                    OrderRule orderRule) {
         super(eventManager, commandExecutor, unitOfWorkFactory);  // 显式声明执行器与工厂语义
         this.orderRepository = orderRepository;

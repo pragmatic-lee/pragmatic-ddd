@@ -215,7 +215,7 @@ RuntimeException
 
 | 分层 | 类型 | 命名格式 | 示例 |
 | --- | --- | --- | --- |
-| 写侧 | 仓储契约 | `I{聚合名}Repository`（继承 `IRepository`） | `IOrderRepository` |
+| 写侧 | 仓储抽象基类 | `Abstract{聚合名}Repository`（继承 `AbstractRepository<ID,T>`，注入用） | `AbstractOrderRepository` |
 | 写侧 | 仓储实现 | `{聚合名}Repository`（继承 `Abstract{Agg}Repository`，不加 `Impl` 后缀） | `OrderRepository` |
 | 写侧 | 抽象持久化方法 | `do{Insert\|Update\|Remove}`（`protected abstract`） | `doInsert` / `doUpdate` / `doRemove` |
 | 读侧 | 领域源端口 | `I{聚合}{存储}Source`（`extends` 查询族 + `getReducer`） | `IOrderESSource` |

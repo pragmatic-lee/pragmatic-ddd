@@ -247,7 +247,7 @@ RuntimeException
 
 | 分层 | 类型 | 命名格式 | 示例 |
 | --- | --- | --- | --- |
-| 领域层 | 仓储契约 | `I{聚合名}Repository` | `IOrderRepository` |
+| 领域层 | 仓储抽象基类 | `Abstract{聚合名}Repository`（继承 `AbstractRepository<ID,T>`，注入用） | `AbstractOrderRepository` |
 | 领域层 | 聚合根 | 继承 `AggregateRoot<ID>` | `Order` |
 | 基础设施层 | 仓储实现 | `{聚合名}Repository`（继承 `Abstract{Agg}Repository`，不加 `Impl` 后缀） | `OrderRepository` |
 | 基础设施层 | 抽象持久化方法 | `do{Insert\|Update\|Remove}`（`protected abstract`） | `doInsert` / `doUpdate` / `doRemove` |

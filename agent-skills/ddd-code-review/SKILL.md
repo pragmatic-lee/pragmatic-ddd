@@ -75,7 +75,7 @@ description: 评审 Pragmatic DDD 生成/手写代码的「类合规」——逐
 
 | 约束 | 判定所需最小证据 | 片段模式缺件处理 |
 | --- | --- | --- |
-| 12 / 16 / 22 | 完整类 / 方法体、继承关系、构造器参数类型、仓储三层相关类 | 缺完整方法体 / 调用方 / 仓储类 → 待人工确认 |
+| 12 / 16 / 22 | 完整类 / 方法体、继承关系、构造器参数类型、仓储两层相关类（领域抽象基类 + 基础设施实现） | 缺完整方法体 / 调用方 / 仓储类 → 待人工确认 |
 | 17 | 契约接口 + 实现类 + `{Agg}EventSubscriberRegistry` 注册行 | 缺任一 → 待人工确认 |
 | 18 | 各模块 `pom.xml` + 工程模块结构 | 未提供 pom → 待人工确认；单模块工程标 N/A（需项目上下文或用户说明） |
 | 19 | 完整注册表（`registerFanoutRoot` 调用位次与后续订阅者） | 缺完整注册表 → 待人工确认；无 `registerFanoutRoot` 调用 → N/A |
@@ -103,7 +103,7 @@ description: 评审 Pragmatic DDD 生成/手写代码的「类合规」——逐
 | 应用层 | 11 Updater/Factory 不校验不持久化不发事件；12 走 `execute()` / `UnitOfWork` 模板时不得手动重复 `satisfiesRule` / `throwBrokenRule*Exception()`，仅非模板路径才自行两步 |
 | 父类能力 | 14 不自定义 ID/审计/版本/软删 |
 | 包落点 | 15 参数对象在 `domain/{agg}/param/`（不在 `model/`）；枚举 `model/enums/`、值对象 `model/valueobject/`、事件 `event/`；Input 仍在 `application/{agg}/input/`（按类型 + 所在层双条件判，不得只看 `IParamObject`）；广播消息体/信封在 `domain/{agg}/broadcast/`、广播订阅者在 `infrastructure/broadcast/{agg}/` |
-| 应用服务落点与注入 | 16 WriteService / ReadService 落 `application/{agg}/` 根层、不进 `service/`；`service/` 只放 `@DomainService` 契约实现；写侧禁投影源 / `Projector` / `Reducer` / ES·Redis 客户端，读侧禁写仓储 / `IEventManager` / Updater / `WriteService`；两服务互不注入；22 仓储三层且只注入领域端口 `I{Agg}Repository`（不注入实现类/抽象基类），只实现 `doXxx`、不覆写 `save`/`insert`/`update`/`remove` |
+| 应用服务落点与注入 | 16 WriteService / ReadService 落 `application/{agg}/` 根层、不进 `service/`；`service/` 只放 `@DomainService` 契约实现；写侧禁投影源 / `Projector` / `Reducer` / ES·Redis 客户端，读侧禁写仓储 / `IEventManager` / Updater / `WriteService`；两服务互不注入；22 仓储两层且注入领域抽象基类 `Abstract{Agg}Repository`（若项目声明了可选端口 `I{Agg}Repository` 则注入该端口；不注入基础设施实现类），只实现 `doXxx`、不覆写 `save`/`insert`/`update`/`remove` |
 | 订阅三要素 | 17 契约（`I{事件}{业务意图}Handle` + `@DomainService(EVENT_SUBSCRIBER, targetName=事件简单类名)`）+ 实现（`service/`，接口名去 `I`）+ 注册行，缺一即违规；注册的 `Class<T>` 须与 `IHandle<T>` 的 `T` 一致；别名 `{动作}-on-{触发事件}` 全局唯一并收口常量类 |
 | 订阅绑定与广播 | 17 注册表只登记本聚合 `domain/{agg}/event/` 的事件与本聚合实现；`subscriber/` 只放 `{Agg}EventSubscriberRegistry`（`IHandle` 实现不放这里）；25 广播订阅者落 `infrastructure/broadcast/{agg}/`、按动作命名；广播订阅在广播装配显式 `registerSubscriber`，不得塞进 `{Agg}EventSubscriberRegistry` |
 | 多聚合与事务 | 26 多聚合用例由本服务统一编排，不调对方 WriteService；新增条目 Consumer 传空 lambda（可补偿/requireExternal 除外），Resolver 不直接进 register；27 事务由执行器经 `TransactionOperations` 编程式开启，仓储/聚合不加 `@Transactional` |

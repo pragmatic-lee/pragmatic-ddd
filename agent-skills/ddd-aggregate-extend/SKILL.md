@@ -28,10 +28,10 @@ description: 在已存在的 Pragmatic DDD 聚合上做"扩展"：新增业务�
 
 1. 操作注册表 `{Agg}OperationRegistry` 追加 `public static final EntityOperation {OP} = EntityOperation.of("{OP}", "...")`（**code 不与既有重复**，全大写下划线，声明在最终子类——硬约束 1/2）。
 2. 规则注册表 `{Agg}RuleRegistry`（如需新消息码）追加 `MessageCode.of(...)`（消息码带聚合前缀 + 全大写下划线，localCode 唯一——硬约束 2）。
-3. 规则容器 `{Agg}Rule` 在覆写的 `public void init()` 中追加 `addRule(...)`（含激活条件；`init()` 不可降为 protected——硬约束 20；如需新旧对比可注入本聚合 `I{Agg}Repository` 供 `supplyOldEntity`，不得注入其他聚合仓储/RPC——硬约束 3）。
+3. 规则容器 `{Agg}Rule` 在覆写的 `public void init()` 中追加 `addRule(...)`（含激活条件；`init()` 不可降为 protected——硬约束 20；如需新旧对比可注入本聚合 `Abstract{Agg}Repository`（或项目自选的 `I{Agg}Repository` 端口）供 `supplyOldEntity`，不得注入其他聚合仓储/RPC——硬约束 3）。
 4. 聚合根充血方法：纯赋值、无 `if+throw` 守卫（硬约束 4），先 `recordOperation({OP})` 后 `collectEvent(...)`（硬约束 5）；入参 ≥ 4 个或成组出现时新增参数对象 `{Agg}{Op}Data implements IParamObject`，**落 `domain/{agg}/param/`，不落 `model/`**（硬约束 15）。
 5. 领域事件 `{Agg}{Op}Event extends BaseDomainEvent` **落 `domain/{agg}/event/`**（硬约束 15；过去式 + buildEvent + 延迟事件写法 + 事件值分级：携带判断所需少量值、不带整份快照、写入回源——硬约束 7）。
-6. 应用层：独立 `{Op}Input` + `{Agg}{Op}Updater`（`apply` 只转换 + 调充血方法，不校验不持久化不发事件——硬约束 11）+ `{Agg}WriteService` 新增公开方法走 `execute`（模板已内置规则校验与抛异常，方法内不得再手动调 `satisfiesRule` / `throwBrokenRule*Exception()`——硬约束 12）；新增类落点与注入按硬约束 16/22（服务在根层、`service/` 只放契约实现、写侧不注入投影源 / ES·Redis 客户端、仓储注入领域端口 `I{Agg}Repository`）。
+6. 应用层：独立 `{Op}Input` + `{Agg}{Op}Updater`（`apply` 只转换 + 调充血方法，不校验不持久化不发事件——硬约束 11）+ `{Agg}WriteService` 新增公开方法走 `execute`（模板已内置规则校验与抛异常，方法内不得再手动调 `satisfiesRule` / `throwBrokenRule*Exception()`——硬约束 12）；新增类落点与注入按硬约束 16/22（服务在根层、`service/` 只放契约实现、写侧不注入投影源 / ES·Redis 客户端、仓储注入领域抽象基类 `Abstract{Agg}Repository`（若项目声明了可选端口则注入该端口））。
 
 > 每个新类的包落点一律查 `kb/bp/aggregate-structure.md` 落点判据表（硬约束 15）；存量类位置与该表不符时**不顺手迁移**，按项目判决名单写（§2 第 3 条）。
 

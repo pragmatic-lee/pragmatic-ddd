@@ -80,7 +80,7 @@
 | 步骤 | 动作 | 验收 |
 | --- | --- | --- |
 | 1 依赖体检 | 应用层包内搜 `import .*\.infrastructure\.` | 待改造清单 |
-| 2 接口化 | 注入类型换领域契约：`I{Agg}Repository` / `I{Agg}{Store}Source` / `I{目标}Dependency` | 清单归零 |
+| 2 接口化 | 注入类型换领域契约：`Abstract{Agg}Repository`（或项目自选的 `I{Agg}Repository` 端口）/ `I{Agg}{Store}Source` / `I{目标}Dependency` | 清单归零 |
 | 3 拆 pom | parent + 5 子模块，按 §3 矩阵声明依赖 | `mvn validate` 通过 |
 | 4 迁目录 | 按 §4 映射移动源码，包名不变 | `mvn compile` 通过 |
 | 5 验依赖 | 查 application / controller 依赖树 | 无 `infrastructure`；bootstrap 可启动 |

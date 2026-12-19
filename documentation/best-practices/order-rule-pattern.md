@@ -9,7 +9,7 @@
 本模式与写模型的边界：
 
 - **规则容器只声明不变量**，不在业务方法（如 `order.place()`）内联校验逻辑；校验由 `EntityRule` 统一触发。
-- **规则只校验聚合自身**，不发起跨聚合、跨服务的调用。需要外部数据时，通过构造器注入领域服务契约，由调用方提供实现；如需新旧对比（`supplyOldEntity`）、可再注入**本聚合仓储** `I{Agg}Repository` 读取旧快照（这正是规则容器唯一允许注入仓储的用途，不要注入其他聚合的仓储）。
+- **规则只校验聚合自身**，不发起跨聚合、跨服务的调用。需要外部数据时，通过构造器注入领域服务契约，由调用方提供实现；如需新旧对比（`supplyOldEntity`）、可再注入**本聚合仓储** `Abstract{Agg}Repository` 读取旧快照（这正是规则容器唯一允许注入仓储的用途，不要注入其他聚合的仓储）。
 - 规则容器是**无状态**的，不持有 per-call 可变状态，可作为单例在多线程下安全共享。
 
 ::: tip
@@ -108,10 +108,10 @@ public interface IOrderCustomerPermissionService extends IDomainService {
 public class OrderRule extends EntityRule<Order> {
 
     private final IOrderCustomerPermissionService customerPermissionService;
-    private final IOrderRepository orderRepository;   // 仅用于 supplyOldEntity 旧快照
+    private final AbstractOrderRepository orderRepository;   // 仅用于 supplyOldEntity 旧快照
 
     public OrderRule(IOrderCustomerPermissionService customerPermissionService,
-                     IOrderRepository orderRepository) {
+                     AbstractOrderRepository orderRepository) {
         super();
         this.customerPermissionService = customerPermissionService;
         this.orderRepository = orderRepository;

@@ -213,14 +213,14 @@ public interface IOrderDataSyncEsProjectionHandle
 @Component
 public class OrderPaidSmsNotifyHandle implements IOrderPaidSmsNotifyHandle {
 
-    private final IOrderRepository orderRepository;
+    private final AbstractOrderRepository orderRepository;
 
     private final IUserDependency userDependency;
 
     private final ISmsDependency smsDependency;
 
     public OrderPaidSmsNotifyHandle(
-            IOrderRepository orderRepository,
+            AbstractOrderRepository orderRepository,
             IUserDependency userDependency,
             ISmsDependency smsDependency) {
         this.orderRepository = orderRepository;
@@ -254,12 +254,12 @@ public class OrderPaidPointsGrantHandle implements IOrderPaidPointsGrantHandle {
 
     private static final int POINTS_PER_YUAN = 1;
 
-    private final IOrderRepository orderRepository;
+    private final AbstractOrderRepository orderRepository;
 
     private final IUserPointsDependency userPointsDependency;
 
     public OrderPaidPointsGrantHandle(
-            IOrderRepository orderRepository,
+            AbstractOrderRepository orderRepository,
             IUserPointsDependency userPointsDependency) {
         this.orderRepository = orderRepository;
         this.userPointsDependency = userPointsDependency;
@@ -301,12 +301,12 @@ public class OrderPaidPointsGrantHandle implements IOrderPaidPointsGrantHandle {
 @Component
 public class OrderDataSyncEsProjectionHandle implements IOrderDataSyncEsProjectionHandle {
 
-    private final IOrderRepository orderRepository;
+    private final AbstractOrderRepository orderRepository;
 
     private final OrderEsSource esSource;
 
     public OrderDataSyncEsProjectionHandle(
-            IOrderRepository orderRepository,
+            AbstractOrderRepository orderRepository,
             OrderEsSource esSource) {
         this.orderRepository = orderRepository;
         this.esSource = esSource;

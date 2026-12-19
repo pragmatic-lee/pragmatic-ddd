@@ -162,13 +162,8 @@ public class OrderCancelledEvent extends BaseDomainEvent {
 ## 5. 定义仓储
 
 ```java
-// 仓储分三层：领域层端口（注入用）→ 领域层抽象基类（触发钩子）→ 基础设施层实现
-public interface IOrderRepository extends IRepository<Long, Order> {
-}
-
-// 领域层抽象基类：统一触发 triggerDataSyncHook，子类只写 doXxx
-public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order>
-        implements IOrderRepository {
+// 仓储两层：领域层抽象基类（注入用，统一触发 triggerDataSyncHook）→ 基础设施层实现
+public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order> {
 }
 
 // 基础设施层实现：不要直接 implements IRepository 覆写 insert/update
@@ -188,7 +183,7 @@ public class OrderRepository extends AbstractOrderRepository {
 }
 ```
 
-> `IRepository.save()`（新增 / 更新 / 删除路由）、`existsById`、`currentVersion` 是默认方法；**必须实现** `findById`，并通过 `doInsert` / `doUpdate` / `doRemove` 实现真实落库（不要覆写 `insert` / `update` / `remove` / `save`，否则绕过 `triggerDataSyncHook` 导致副本无事件）。应用层注入领域端口 `IOrderRepository`，不注入实现类 `OrderRepository`。详见 [仓储写操作](../core/repository-write.md)、[仓储设计原则](../best-practices/repository-design.md)。
+> `IRepository.save()`（新增 / 更新 / 删除路由）、`existsById`、`currentVersion` 是默认方法；**必须实现** `findById`，并通过 `doInsert` / `doUpdate` / `doRemove` 实现真实落库（不要覆写 `insert` / `update` / `remove` / `save`，否则绕过 `triggerDataSyncHook` 导致副本无事件）。应用层注入领域抽象基类 `AbstractOrderRepository`，不注入实现类 `OrderRepository`。详见 [仓储写操作](../core/repository-write.md)、[仓储设计原则](../best-practices/repository-design.md)。
 
 ## 6. 执行命令
 
@@ -208,7 +203,7 @@ eventManager.start();
 TransactionOperations txOps = new SpringTransactionOperations(platformTransactionManager);
 
 CommandExecutor executor = new CommandExecutor(eventManager, txOps);
-IOrderRepository repository = new OrderRepository();   // 注入领域端口，不注入基础设施实现
+AbstractOrderRepository repository = new OrderRepository();   // 注入领域抽象基类，不注入基础设施实现
 OrderRule rule = new OrderRule();
 
 // 3. 执行：领域逻辑 → 规则校验 → 同事务落库 → 提交后发布事件 → 清空

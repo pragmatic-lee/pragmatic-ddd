@@ -30,7 +30,7 @@ application/{agg}/
 
 > ⚠️ **落点**：`{Agg}WriteService` / `{Agg}ReadService` 落 `application/{agg}/` 根层，**不进 `service/`**；`service/` 只放实现 `@DomainService` 契约的类。判据：实现 `ICommandApplicationService` / `IQueryApplicationService` → 根层；实现 `I{Agg}{X}Service` / `I{Agg}{X}Handle` 且契约带 `@DomainService` → `service/`。
 >
-> **仓储注入口径（全库统一）**：应用层 / 规则容器只注入**领域层仓储端口** `I{Agg}Repository`（`domain/{agg}/repository/` 下，如 `IOrderRepository`），不注入基础设施层具体实现类（如 `OrderRepository`），也不注入抽象基类 `Abstract{Agg}Repository`；三层结构（`I{Agg}Repository` 端口 → `Abstract{Agg}Repository` 抽象基类 → `{Agg}Repository` 实现）见 `repository-design.md`。
+> **仓储注入口径（全库统一）**：应用层 / 规则容器注入**领域层仓储抽象基类** `Abstract{Agg}Repository`（`domain/{agg}/repository/` 下，如 `AbstractOrderRepository`），不注入基础设施层具体实现类（如 `OrderRepository`）；若项目额外声明了纯接口端口 `I{Agg}Repository` 则改注入该端口。两层结构（`Abstract{Agg}Repository` 抽象基类 → `{Agg}Repository` 实现）见 `repository-design.md`。
 
 | 类型 | 命名 | 示例 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ application/{agg}/
 
 ### 3.1 WriteService 骨架
 
-继承 `AbstractApplicationService`，**必须显式注入命令执行器与工作单元工厂**（无默认构造器）；`execute(聚合, 规则, 仓储, Consumer<T>)` 四参，仓储参数类型为领域层端口 `I{Agg}Repository`；每个用例一个公开方法。
+继承 `AbstractApplicationService`，**必须显式注入命令执行器与工作单元工厂**（无默认构造器）；`execute(聚合, 规则, 仓储, Consumer<T>)` 四参，仓储参数类型为领域层抽象基类 `Abstract{Agg}Repository`（若项目声明了可选端口 `I{Agg}Repository` 则为该端口）；每个用例一个公开方法。
 
 ### 3.2 execute() 模板五步（固定）
 
@@ -147,7 +147,7 @@ durable 模式：`pragmatic-ddd.compensation.mode=durable`，每个动作各提�
 | durable 漏配 `ICompensationHandler` | 每动作提供，`actionName()` 等于需求 `code` |
 | 补偿执行器当通用执行器注入基类 | 仅补偿用例注入 |
 | 应用服务放进 `application/{agg}/service/` | 两个服务落根层；`service/` 只放 `@DomainService` 契约实现 |
-| 应用服务注入 `OrderRepository` 基础设施实现类 / `AbstractOrderRepository` 抽象基类 | 只注入领域层仓储端口 `I{Agg}Repository` |
+| 应用服务注入 `OrderRepository` 基础设施实现类 | 注入领域层 `Abstract{Agg}Repository`（或项目自选的 `I{Agg}Repository` 端口） |
 | 读侧注入 `IEventManager`/Updater/写仓储，或写侧注入投影源/ES 客户端 | 读侧只注入领域源端口与 `IReducer`；写侧只注入 Factory/Updater/Rule/Repository/执行器；两服务互不注入 |
 
 ## 6. 被读于

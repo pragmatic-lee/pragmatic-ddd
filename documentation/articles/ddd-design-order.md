@@ -309,15 +309,11 @@ public class OrderEventSubscriberRegistry {
 }
 ```
 
-### 仓储：此刻只有接口
+### 仓储：此刻只有抽象基类
 
 ```java
-// 领域层：存取契约（接口以 I 开头）+ 抽象骨架，具体实现留给基础设施层
-public interface IOrderRepository extends IRepository<Long, Order> {
-}
-
-public abstract class AbstractOrderRepository
-        extends AbstractRepository<Long, Order> implements IOrderRepository {
+// 领域层：存取抽象骨架（extends 框架基类），具体实现留给基础设施层
+public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order> {
 }
 ```
 

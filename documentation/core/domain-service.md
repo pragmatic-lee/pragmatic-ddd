@@ -267,14 +267,14 @@ public interface IOrderIdGenerator extends IDomainService {
 @Component
 public class OrderPaidSmsNotifyHandle implements IOrderPaidSmsNotifyHandle {
 
-    private final IOrderRepository orderRepository;
+    private final AbstractOrderRepository orderRepository;
 
     private final IUserDependency userDependency;
 
     private final ISmsDependency smsDependency;
 
     public OrderPaidSmsNotifyHandle(
-            OrderRepository orderRepository,
+            AbstractOrderRepository orderRepository,
             IUserDependency userDependency,
             ISmsDependency smsDependency) {
         this.orderRepository = orderRepository;

@@ -6,24 +6,18 @@
 
 ### 1.1 仓储的定位：领域层接口，基础设施层实现
 
-仓储（Repository）是**聚合根的持久化出入口**，负责在聚合根与持久化存储之间架桥。接口定义在**领域层**（domain），实现落在**基础设施层**（infrastructure），领域层依赖接口、不感知任何持久化细节。
+仓储（Repository）是**聚合根的持久化出入口**，负责在聚合根与持久化存储之间架桥。抽象基类定义在**领域层**（domain），实现落在**基础设施层**（infrastructure），领域层依赖自身抽象基类、不感知任何持久化细节。
 
-在 order-example 中表现为三层结构：
+在 order-example 中表现为两层结构：
 
 ```text
-domain.order.repository.IOrderRepository             // 领域层端口（extends IRepository，注入用）
-  └─ AbstractOrderRepository                          // 领域层抽象基类（extends AbstractRepository implements IOrderRepository）
-       └─ infrastructure.order.repository.OrderRepository // 基础设施层实现（注入 SqlSessionTemplate）
+domain.order.repository.AbstractOrderRepository        // 领域层抽象基类（extends AbstractRepository，注入用）
+  └─ infrastructure.order.repository.OrderRepository   // 基础设施层实现（注入 SqlSessionTemplate）
 ```
 
 ```java
-// 领域层端口：应用层 / 规则容器只注入这个类型
-public interface IOrderRepository extends IRepository<Long, Order> {
-}
-
-// 领域层抽象基类：承载 triggerDataSyncHook，子类只实现 doXxx
-public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order>
-        implements IOrderRepository {
+// 领域层抽象基类：承载 triggerDataSyncHook，子类只实现 doXxx；应用层 / 规则容器注入这个类型
+public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order> {
 }
 
 // 基础设施层：实现真实落库，注入具体持久化组件
@@ -34,7 +28,9 @@ public class OrderRepository extends AbstractOrderRepository {
 }
 ```
 
-**设计含义**：聚合根的调用方（应用层 / 规则容器）**只注入领域层端口 `IOrderRepository`**（不是 `AbstractOrderRepository` 抽象基类，更不是基础设施具体实现 `OrderRepository`），即便把 MyBatis 换成 JPA / JdbcTemplate，应用层代码零改动。`AbstractOrderRepository` 的存在是为了让实现侧统一继承 `triggerDataSyncHook` 逻辑，不作为注入类型。
+**设计含义**：聚合根的调用方（应用层 / 规则容器）**注入领域层抽象基类 `AbstractOrderRepository`**，不注入基础设施具体实现 `OrderRepository`。`AbstractOrderRepository` 在领域层声明、无持久化依赖，即便把 MyBatis 换成 JPA / JdbcTemplate，应用层代码零改动；它既统一承载 `triggerDataSyncHook` 调用，又作为领域层可注入的仓储契约。
+
+> 可选端口：若项目希望在领域抽象基类之上再抽一层纯接口，可自行声明 `IOrderRepository extends IRepository<Long, Order>` 并让 `AbstractOrderRepository implements IOrderRepository`，此时注入类型改为该端口。框架不强制这一层，默认采用上面的两层结构。
 
 ### 1.2 写读分离：命令侧仓储与查询侧契约
 
@@ -375,6 +371,7 @@ void cleanup() {
 | --- | --- | --- |
 | 仓储做业务逻辑 | 领域逻辑泄漏到基础设施，难以复用与测试 | 仓储只做数据存取，业务判断在应用层/领域层 |
 | 直接实现 IRepository 的 insert/update/remove | 绕过 `triggerDataSyncHook`，异构事件失效 | 继承 `AbstractRepository`，覆写 `doXxx` 模板方法 |
+| 应用层注入基础设施实现 `OrderRepository` | 上层耦合持久化细节，换存储要改应用代码 | 按 §1.1 注入领域层 `Abstract{Agg}Repository`；`I{Agg}Repository` 纯接口端口为可选项 |
 | 删除时直连 SQL / 不传聚合根 | 钩子不触发，`PURGE` 不产生，副本残留 | 走 `remove(aggregateRoot)`，由钩子按删除态发 `PURGE` |
 | 向仓储传散装字段 / 直接操作子表 | 破坏聚合一致性边界 | 整存整取聚合根，子集合随聚合一起落库 |
 | 为子实体单独建仓储 | 破坏聚合边界，子实体游离管理 | 一个聚合根一个仓储 |

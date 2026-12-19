@@ -135,7 +135,7 @@ public class OrderEsSource extends AbstractProjectionSource<Order, Long, OrderEs
 // ❌ 反模式：基础设施直接实现框架通用接口、领域层无源端口——应用层被迫依赖基础设施类
 ```
 
-> **命名约定**：领域契约接口一律 `I` 开头，以聚合前缀区分框架通用接口（`IOrderProjection` / `IOrderESSource` / `IOrderRepository` 等，不含存储标记）；**应用服务不用 `I` 前缀**，读/写服务用 `OrderReadService` / `OrderWriteService`；实现类不用 `Impl` 后缀，用 `OrderEs*`（`OrderEsProjector` / `OrderEsSource`）与 `OrderRedis*`（`OrderRedisSource`）标明聚合与存储；条件族以 `Order{One|List|Page}Query` 命名、族内场景为 `record`；裁剪器以 `Order{Target}Reducer` 命名（如 `OrderSummaryReducer`）；源以 `Order{Store}Source` 命名；**源自身即副本**，不另设版本解析器 / 补同步器实现类；副本标识常量集中在 `OrderEsTargets` / `OrderCacheTargets`（`REPLICA_ID` / `REPLICA_KEY`）。
+> **命名约定**：领域契约接口一律 `I` 开头，以聚合前缀区分框架通用接口（`IOrderProjection` / `IOrderESSource` 等，不含存储标记）；仓储领域抽象基类用 `Abstract{聚合名}Repository`（如 `AbstractOrderRepository`，注入用）；**应用服务不用 `I` 前缀**，读/写服务用 `OrderReadService` / `OrderWriteService`；实现类不用 `Impl` 后缀，用 `OrderEs*`（`OrderEsProjector` / `OrderEsSource`）与 `OrderRedis*`（`OrderRedisSource`）标明聚合与存储；条件族以 `Order{One|List|Page}Query` 命名、族内场景为 `record`；裁剪器以 `Order{Target}Reducer` 命名（如 `OrderSummaryReducer`）；源以 `Order{Store}Source` 命名；**源自身即副本**，不另设版本解析器 / 补同步器实现类；副本标识常量集中在 `OrderEsTargets` / `OrderCacheTargets`（`REPLICA_ID` / `REPLICA_KEY`）。
 >
 > **没有独立的 `*Searcher` 类了**：检索实现是源的方法，不再单建 `Order{ById|One|List|Page}Searcher`。唯一保留在 `searcher/` 包的是**无状态的条件翻译工厂**（`OrderEsConditionFactory`）。
 >
@@ -1329,10 +1329,10 @@ public class OrderRedisCacheHandle implements IOrderRedisCacheHandle {
 @Component
 public class OrderDataSyncEsProjectionHandle implements IOrderDataSyncEsProjectionHandle {
 
-    private final IOrderRepository orderRepository;
+    private final AbstractOrderRepository orderRepository;
     private final OrderEsSource esSource;
 
-    public OrderDataSyncEsProjectionHandle(IOrderRepository orderRepository, OrderEsSource esSource) {
+    public OrderDataSyncEsProjectionHandle(AbstractOrderRepository orderRepository, OrderEsSource esSource) {
         this.orderRepository = orderRepository;
         this.esSource = esSource;
     }
