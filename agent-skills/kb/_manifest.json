@@ -30,8 +30,8 @@
       "id": "bp.multi-module-layout",
       "path": "bp/multi-module-layout.md",
       "source": "documentation/best-practices/multi-module-layout.md",
-      "source_sha": "4831c55b8eda90dabcb535e36578df05e9f00e9a294e4144c63c28c7596ca1ba",
-      "product_sha": "00dfa74fa914c99ce172da25c17e3032bb1ce3c6c989d80d70f41938515f29a4",
+      "source_sha": "79ba4f324d20a5fde72a7c5452bcebf861a004b2535278f64aa0e2f479f3d224",
+      "product_sha": "dcc34fe241dcf05739e7cca81d761092f7622e7641e2501902b0a982190e2440",
       "source_kind": "file"
     },
     {
@@ -78,8 +78,8 @@
       "id": "bp.order-rule-pattern",
       "path": "bp/order-rule-pattern.md",
       "source": "documentation/best-practices/order-rule-pattern.md",
-      "source_sha": "16ef663d0fcbd5f9031cd9236e13c2cc2e5da54f2a6b7f747d01a1c76479e201",
-      "product_sha": "a8cdf361dc8e27bec80849f53a494806598c9631c91d86e053a9f4da5c5bd3b0",
+      "source_sha": "7bf59580cd121e6e8e1962e97e0a06f52b709761b9b808f99fac1ea108906cb4",
+      "product_sha": "bd7d80ff1b3ee24e100f87d391f81abecda1efefb6ea4e4ce263db7b80ef476a",
       "source_kind": "file"
     },
     {
@@ -94,7 +94,7 @@
       "id": "bp.event-subscriber-pattern",
       "path": "bp/event-subscriber-pattern.md",
       "source": "documentation/best-practices/event-subscriber-pattern.md",
-      "source_sha": "0d0e4ea6236303729dc3b5f9cda3836ddc8f9e1db9639e9952863260df651654",
+      "source_sha": "8a5d74d49b717248bbbfa75b473865ff4548c5f7aeed9829a5484a28fb1381d3",
       "product_sha": "838011abe8be49c795513d905410b60bcce96a6b3a78359cac9b90c7584a804b",
       "source_kind": "file"
     },
@@ -110,16 +110,16 @@
       "id": "bp.application-collaboration",
       "path": "bp/application-collaboration.md",
       "source": "documentation/best-practices/application-collaboration.md",
-      "source_sha": "6058419dd0cf0b0b71c66381371ed4f6324e19cd0b9d99f6265722a9533a5816",
-      "product_sha": "896a5a6abcd0de1999fd2e8a2c49ae7f0835fcb88ba56e1701dfc487a523a991",
+      "source_sha": "321bc3ed678a17bd661ebd441265dcce8021182120d4fbd41a5ea8c0dd029447",
+      "product_sha": "eee2bbbeaa9ab84337164a110ee683c03cf2dcd22aaf9ebdfdf8c3317ee7d108",
       "source_kind": "file"
     },
     {
       "id": "bp.repository-design",
       "path": "bp/repository-design.md",
       "source": "documentation/best-practices/repository-design.md",
-      "source_sha": "1623410d2bd4e78889206e9d801a170fe4b79bfb4791e2654ab13460ed441737",
-      "product_sha": "55ae0ac10376098c77f3e1e29018b640603454f8a5275a77bfdcf68da96b2b83",
+      "source_sha": "c9a5a27fe88d66e89bf1fa60ec7eb0f2516f088eecd088a49b7720050a2e8911",
+      "product_sha": "f99d0d58d5216f6c09af7a95f104ff9f637e905caabe6e89a3ad93ef2f521d60",
       "source_kind": "file"
     },
     {
@@ -134,7 +134,7 @@
       "id": "bp.projection-design",
       "path": "bp/projection-design.md",
       "source": "documentation/best-practices/projection-design.md",
-      "source_sha": "174a2b7c87e3dd2b6a50dbaa11f5502f30dc80d79c457e7ad5acea30c367827a",
+      "source_sha": "20c63fb477d65b47588c8223bc44303f73751afde75e384526a8f404bfa2ea7d",
       "product_sha": "9c1b60157c139d57e553108c4fd7cd27489040b8023a56459584a83bcde8cd9f",
       "source_kind": "file"
     },
@@ -288,8 +288,8 @@
         "documentation/best-practices/dependency-declaration.md",
         "documentation/best-practices/broadcast.md"
       ],
-      "source_sha": "85ce028cca95c92e0ff429216e3d73c84ea7778dc2ff7a178f940cc9162d1757",
-      "product_sha": "c728f25631f49a9aefa020c0c1965eda3723711a1e118104eb7597741c3e80e6"
+      "source_sha": "610d31e189939a5978fb08bb4d187f1ee553567c74e7b86cb749873bc2d13389",
+      "product_sha": "ae97609c33a18fae4940d564691aa06f995e92ee6874015c391e714331633847"
     },
     {
       "id": "kb.api-contract",
