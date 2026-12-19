@@ -364,8 +364,8 @@ public class OrderEventSubscriberRegistry {
                                         OrderPaidSmsNotifyHandle orderPaidSmsNotifyHandle,
                                         OrderPaidPointsGrantHandle orderPaidPointsGrantHandle) {
 
-        evtManager.registerSubscriber("es", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
-        evtManager.registerSubscriber("redis-cache", OrderDataSyncEvent.class, orderRedisCacheHandle);
+        evtManager.registerSubscriber("es-projection-on-order-data-sync", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
+        evtManager.registerSubscriber("redis-cache-on-order-data-sync", OrderDataSyncEvent.class, orderRedisCacheHandle);
 
         evtManager.registerFanoutRoot(OrderPaidEvent.class);   // 必须早于该事件的第一个订阅者
         evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, orderPaidSmsNotifyHandle);
@@ -374,12 +374,12 @@ public class OrderEventSubscriberRegistry {
 }
 ```
 
-推荐把别名收口为常量（本示例用了字面量，多上下文应用建议改为常量类）：
+别名一律收口为**常量类**（不写字面量）：
 
 ```java
 public final class EventSubscriberAliases {
-    public static final String ES = "es";
-    public static final String REDIS_CACHE = "redis-cache";
+    public static final String ES_PROJECTION_ON_ORDER_DATA_SYNC = "es-projection-on-order-data-sync";
+    public static final String REDIS_CACHE_ON_ORDER_DATA_SYNC = "redis-cache-on-order-data-sync";
     public static final String SMS_NOTIFY_ON_ORDER_PAID = "sms-notify-on-order-paid";
     public static final String POINTS_GRANT_ON_ORDER_PAID = "points-grant-on-order-paid";
 
@@ -454,7 +454,7 @@ evtManager.registerFanoutRoot(OrderPaidEvent.class);
 
 订阅者表是两级映射 `Map<事件名, Map<别名, SubscriberInfo>>`，因此：
 
-> ⚠️ **重要约束**：别名唯一性是**按事件**判定的，同一事件下重复注册同一别名抛 `IllegalArgumentException("<alias> is duplication")`。跨事件允许同名（`OrderDataSyncEvent` 下可以有 `"es"`，另一事件下也可以有 `"es"`），但建议**全局唯一**——`IEventManager.allEvents()` 按事件分组返回别名列表，同名别名在排查事件分发与 topic 路由时无法直接定位。
+> ⚠️ **重要约束**：别名唯一性是**按事件**判定的，同一事件下重复注册同一别名抛 `IllegalArgumentException("<alias> is duplication")`。框架技术上跨事件允许同名，但**项目规范要求全局唯一**（按 `{动作}-on-{触发事件}` 命名、用常量类收口）——`IEventManager.allEvents()` 按事件分组返回别名列表，同名别名在排查事件分发与 topic 路由时无法直接定位。
 
 ### 5.5 两重条件判定，异常一律视为 SKIP
 

@@ -284,7 +284,7 @@ orderRedisSource.purge(orderId);
 
 > **重要约束**：`ReconciliationManager` 默认装配 `NoOpReconcileDedup`（每次都处理）。高频重试场景应提供 `IReconcileDedup` 实现（如基于时间窗口的本地/分布式去重），避免同一 `(key, id)` 在窗口内被重复补救。
 
-> **重要约束**：副本未登记抛 `ReplicaNotFoundException`（不再返回 `null`）。同一 `ReplicaKey` 重复登记不同实例抛 `ReconcileDuplicateReplicaException`。调用方须确保副本已登记后再对账。
+> **重要约束**：副本未登记抛 `ReplicaNotFoundException`（不再返回 `null`）。同一 `ReplicaKey` 重复登记不同实例抛 `ReconcileDuplicateReplicaException`。**机制前置**：调用方须确保副本已登记后再对账；**落地推荐**：由 `List<IReadModelReplica<?>>` 集合注入自动登记所有源（源自身即副本），业务只需经 `ReconciliationContribution` 贡献仓储，无需手工 `registerReplica`（见 [投影读模型代码落地指南 §4.12](../best-practices/projection-design.md)）。
 
 > **重要约束**：仓储的聚合类型在运行时被泛型擦除，`registerRepository` 必须显式传入聚合类型，框架无法推导——这正是 `ReconciliationContribution` 存在的原因：各聚合在自己的配置类里声明这条接线。
 
@@ -375,7 +375,7 @@ RuntimeException
      └─ ProjectionException                      读侧检索域抽象基类
          ├─ ProjectionRetrieveException          存储通信 / 反序列化失败（可重试）
          ├─ ProjectionConditionException         条件无法翻译为该存储的检索请求（不可重试）
-         ├─ ProjectionSearcherNotFoundException  未登记对应 searcher（不可重试）
+         ├─ ProjectionSearcherNotFoundException  （历史兼容，现设计下不会抛出；未支持查询族表现为编译期错误）
          ├─ ProjectionReducerNotFoundException   未登记对应 reducer（不可重试）
          ├─ ProjectionSourceConflictException    同一源 id 重复登记不同实例（装配期抛出）
          ├─ ProjectionSourceNotFoundException    按源 id 取源未登记
@@ -390,7 +390,7 @@ RuntimeException
 | 投影为 `null` | `sync` 静默跳过 | `AbstractProjectionSource` |
 | 检索执行失败（通信 / 反序列化） | 抛 `ProjectionRetrieveException` | `ProjectionExceptions.retrieve` |
 | 条件无法翻译 | 抛 `ProjectionConditionException` | `ProjectionExceptions.translate` |
-| searcher 未登记 | 抛 `ProjectionSearcherNotFoundException` | 按源取用检索器处 |
+| searcher 未登记 | 现设计下**不会发生**（`ProjectionSearcherNotFoundException` 仅历史兼容）：源未支持某查询族在编译期即失败 | 按源取用检索器处 |
 | reducer 未登记 | `getReducer` 返回 `null`；**由调用方决定是否抛** `ProjectionReducerNotFoundException` | `AbstractProjectionSource.getReducer` / 应用服务 |
 | 同一源 id 重复登记 | 抛 `ReconcileDuplicateReplicaException` | `ReconciliationRegistry.registerReplica` |
 | `STALE` / `ORPHAN` | `log.warning` 不一致副本并执行补救 | `ReconciliationManager` |
@@ -404,7 +404,7 @@ RuntimeException
 - 查询侧异常：`catch (IllegalArgumentException e)` 处理分页参数违例；持久化层异常按各集成模块（MyBatis / ES / Redis）约定处理。
 - 对账侧异常：副本未登记抛 `ReplicaNotFoundException`、同键重复登记抛 `ReconcileDuplicateReplicaException`（不再静默返回 `null`）；调用方须确保副本已登记后再对账。
 - `sync` 缺失组件为静默跳过，不应依赖异常发现配置缺失；上线前应校验装配完整性。
-- 不要把 `ProjectionSearcherNotFoundException` / `ProjectionReducerNotFoundException` 降级为「业务上查不到」——它们表示装配缺失，属接线 bug。
+- 不要把 `ProjectionReducerNotFoundException` 降级为「业务上查不到」——它表示装配缺失，属接线 bug（`ProjectionSearcherNotFoundException` 仅历史兼容，现设计下不会抛出）。
 
 ## 5. 总结速查
 

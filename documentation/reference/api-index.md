@@ -30,7 +30,7 @@
 
 | 类型 | 名称 | 说明 |
 | --- | --- | --- |
-| 抽象类 | `EntityRule<T extends AggregateRoot<?>>` | 规则列表容器（实现 `IRule<T>` + `IRuleBuild`），继承并覆写 `init()` |
+| 抽象类 | `EntityRule<T extends AggregateRoot<?>>` | 规则列表容器（实现 `IRule<T>` + `IRuleBuild`），子类覆写 `public void init()` 注册规则（`reset()` 会调用） |
 | 接口 | `ICheckRule<T>` | 校验项契约，`check(T, T) → RuleCheckResult` |
 | 接口 | `IRuleBuild` | 规则构建标记 |
 | 类 | `RuleItem<T>` | 规则项封装（rule + messageCode + condition） |

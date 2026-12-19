@@ -82,7 +82,7 @@ public class Address extends ValueObject {
 
 字段值的合法性校验统一由**校验规则类**在应用层触发执行：
 
-- **内部不变量**：在 `EntityRule` 子类的 `init()` 里 `addRule` 编写
+- **内部不变量**：在 `EntityRule` 子类的 `public void init()` 里 `addRule` 编写
 - **外部依赖校验**：定义校验规则领域服务（`extends IDomainService`），注入 `EntityRule` 执行
 
 详见 [聚合业务规则（OrderRule 范式）](./order-rule-pattern.md)。

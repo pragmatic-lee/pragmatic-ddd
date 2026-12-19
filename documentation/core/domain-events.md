@@ -213,6 +213,19 @@ public class Order extends AggregateRoot<String> {
 | `IEventManager` | `allEvents()` | 返回事件名 → 订阅者别名列表映射，框架内部节点（如 `__dispatch__`）对外不可见 |
 | `IEventManager` | `findEventDependencies(String)` | 返回某事件的依赖边集合 |
 
+**`registerSubscriber` 六个重载（参数顺序与可空性）**：
+
+| # | 签名 |
+| --- | --- |
+| 1 | `registerSubscriber(subscriberCode, cls, handle)` |
+| 2 | `registerSubscriber(subscriberCode, cls, handle, IExecuteCondition<T> condition)` |
+| 3 | `registerSubscriber(subscriberCode, cls, handle, DeliveryPolicy policy)` |
+| 4 | `registerSubscriber(subscriberCode, cls, handle, IExecuteCondition<T> condition, String dependSubscriber)` |
+| 5 | `registerSubscriber(subscriberCode, cls, handle, IExecuteCondition<T> condition, DeliveryPolicy policy)` |
+| 6 | `registerSubscriber(subscriberCode, cls, handle, IExecuteCondition<T> condition, String dependSubscriber, DeliveryPolicy policy)` |
+
+> 第 4 个参数在重载 2/4/5/6 里是 `condition`（可传 `null` 表示无条件），仅重载 3 是 `policy`；重载 4 第 5 位是依赖别名 `dependSubscriber`（可传 `null`），重载 6 第 5 位 `dependSubscriber`、第 6 位 `policy`。按类型区分即可：`IExecuteCondition` / `String`（依赖别名）/ `DeliveryPolicy`。
+
 **基类能力**：`AbstractEventManager` 维护 `ConcurrentHashMap<String, Map<String, SubscriberInfo>> subscribers`，实现注册与条件判定、保留别名保护与依赖别名解析钩子（`resolveDependAlias`，MQ 实现据此改写为分发节点）。
 
 **关键设计点 / 限制条件**：
@@ -248,8 +261,8 @@ eventManager.publishList(events);          // 逐个 publish，仅触发各事�
 **代码示例（Handler 契约与实现）**：
 
 ```java
-// 领域层：定义 Handler 契约接口（继承 IDomainService + IHandle<T>）
-public interface IInventoryDeductionOnOrderPaid
+// 领域层：定义订阅契约接口（继承 IDomainService + IHandle<T>）
+public interface IOrderPaidInventoryDeductHandle
         extends IDomainService, IHandle<OrderPaidEvent> {
 }
 ```
@@ -269,12 +282,12 @@ public interface IInventoryClientDependency extends IDependency {
     void deduct(String orderId, int amount);
 }
 
-// 应用层：实现 Handler，通过外部依赖端口调用库存系统，不直接触碰其仓储或应用服务
+// 应用层：实现订阅者，通过外部依赖端口调用库存系统，不直接触碰其仓储或应用服务
 @Component
-public class InventoryDeductionOnOrderPaid implements IInventoryDeductionOnOrderPaid {
+public class OrderPaidInventoryDeductHandle implements IOrderPaidInventoryDeductHandle {
     private final IInventoryClientDependency inventoryClient;
 
-    public InventoryDeductionOnOrderPaid(IInventoryClientDependency inventoryClient) {
+    public OrderPaidInventoryDeductHandle(IInventoryClientDependency inventoryClient) {
         this.inventoryClient = inventoryClient;
     }
 
@@ -355,16 +368,16 @@ public class EventSubscriberBootstrap {
     @Bean
     public ApplicationRunner registerEventSubscribers(
             IEventManager eventManager,
-            InventoryDeductionOnOrderPaid inventoryDeduction,
-            OrderPaidNotificationHandler orderNotification) {
+            OrderPaidInventoryDeductHandle inventoryDeductHandle,
+            OrderPaidNotifyHandle orderNotifyHandle) {
         return args -> {
             IEventRegistry registry = eventManager;   // IEventManager 同时是 IEventRegistry
             registry.registerSubscriber(
                 EventSubscriberAliases.INVENTORY_DEDUCTION_ON_ORDER_PAID,
-                OrderPaidEvent.class, inventoryDeduction);
+                OrderPaidEvent.class, inventoryDeductHandle);
             registry.registerSubscriber(
                 EventSubscriberAliases.ORDER_NOTIFICATION_ON_PAID,
-                OrderPaidEvent.class, orderNotification);
+                OrderPaidEvent.class, orderNotifyHandle);
         };
     }
 }
@@ -486,8 +499,8 @@ registry.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, sm
 registry.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, pointsGrantHandle);
 
 // 不声明扇出根：两个订阅者各发一条消息（默认行为，代码无需改动）
-registry.registerSubscriber("es", OrderDataSyncEvent.class, esProjectionHandle);
-registry.registerSubscriber("redis-cache", OrderDataSyncEvent.class, redisCacheHandle);
+registry.registerSubscriber("es-projection-on-order-data-sync", OrderDataSyncEvent.class, esProjectionHandle);
+registry.registerSubscriber("redis-cache-on-order-data-sync", OrderDataSyncEvent.class, redisCacheHandle);
 ```
 
 ## 关键机制与避坑指南
@@ -573,10 +586,10 @@ PragmaticException (基类)
 | 领域事件类 | `{业务对象}{动作}Event`，类名即路由标识 | `OrderPaidEvent` |
 | 异构同步事件类 | `{业务对象}DataSyncEvent`，继承 `BaseDataSyncEvent` | `OrderDataSyncEvent` |
 | 事件字段 / 载荷 | 业务语义命名，不可变 final 字段 | `orderId`、`amount` |
-| Handler 契约接口 | `I{业务动作}On{触发事件}`（继承 `IDomainService` + `IHandle<T>`） | `IInventoryDeductionOnOrderPaid` |
-| Handler 实现类 | `{业务动作}On{触发事件}`（去 `I` 前缀） | `InventoryDeductionOnOrderPaid` |
-| 订阅者别名（alias） | `kebab-case`：`{上下文}-{动作}-on-{触发事件}`，同一事件下唯一 | `inventory-deduction-on-order-paid` |
-| 别名常量 | 大写 + 下划线，集中放 `EventSubscriberAliases` | `INVENTORY_DEDUCTION_ON_ORDER_PAID` |
+| 订阅契约接口 | `I{事件}{业务意图}Handle`（继承 `IDomainService` + `IHandle<T>`） | `IOrderPaidInventoryDeductHandle` |
+| 订阅者实现类 | 接口名去 `I` 前缀 | `OrderPaidInventoryDeductHandle` |
+| 订阅者别名（alias） | `kebab-case`：`{动作}-on-{触发事件}`，项目规范要求全局唯一 | `inventory-deduct-on-order-paid` |
+| 别名常量 | 大写 + 下划线，集中放 `EventSubscriberAliases` | `INVENTORY_DEDUCT_ON_ORDER_PAID` |
 | 外部依赖接口 | `I{目标系统}ClientDependency`（继承 `IDependency`，标 `@ExternalDependency`） | `IInventoryClientDependency` |
 | 框架保留别名 | 禁止作为业务订阅者别名：`_root_`（虚拟根）、`__dispatch__`（扇出根分发节点） | — |
 

@@ -74,6 +74,8 @@ public class PayOrderInput {
 | 事务边界与事件发布（委托执行器） | 持久化 SQL / 技术细节（仓储） |
 | Input → 领域对象的组装与转换（Factory / Updater / Resolver） | 协议 Request / Response（UI 层） |
 
+> **仓储注入口径（全库统一）**：应用层 / 规则容器只注入**领域层仓储端口** `I{Agg}Repository`（`domain/{agg}/repository/` 下 `extends IRepository<ID,T>` 的接口，如 `IOrderRepository`），不注入基础设施层的具体实现类（如 `OrderRepository`）。示例工程的三层结构：`IOrderRepository extends IRepository`（领域端口，注入用）→ `AbstractOrderRepository extends AbstractRepository implements IOrderRepository`（领域抽象基类，承载 `triggerDataSyncHook`）→ `OrderRepository extends AbstractOrderRepository`（基础设施实现）。框架只提供泛型 `IRepository<ID,T>` / `AbstractRepository<ID,T>`，`I{Agg}Repository` 由项目按此命名自行声明（见 [仓储设计原则 §1.1](./repository-design.md)）。
+
 ## 4. 落地方式（核心）
 
 ### 4.1 WriteService 骨架
@@ -85,7 +87,7 @@ public class OrderWriteService extends AbstractApplicationService
 
     private final OrderFactory orderFactory;
     private final OrderRule orderRule;
-    private final OrderRepository orderRepository;
+    private final IOrderRepository orderRepository;   // 注入领域层仓储端口，不注入基础设施具体类
     private final OrderPayUpdater orderPayUpdater;
     // ... 其余 Updater
 
@@ -94,7 +96,7 @@ public class OrderWriteService extends AbstractApplicationService
                              Supplier<IUnitOfWork> unitOfWorkFactory,
                              OrderFactory orderFactory,
                              OrderRule orderRule,
-                             OrderRepository orderRepository,
+                             IOrderRepository orderRepository,
                              OrderPayUpdater orderPayUpdater) {
         // 执行器与工厂由组合根（OutboxConfig）以成品 Bean 注入，服务内不再手动 new
         super(eventManager, commandExecutor, unitOfWorkFactory);

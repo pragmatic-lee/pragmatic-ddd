@@ -35,10 +35,10 @@ pragmatic-ddd 的立场是：通过定义一个清晰的领域层，将其作为
 
 ```java
 public void payment() {
-    this.status = OrderStatus.PAYED;
+    this.status = OrderStatus.PAID;
     this.markModified();
     this.recordOperation(OrderOperationRegistry.PAY);
-    this.collectEvent(() -> OrderPayedEvent.buildEvent(this));
+    this.collectEvent(() -> OrderPaidEvent.buildEvent(this));
 }
 ```
 

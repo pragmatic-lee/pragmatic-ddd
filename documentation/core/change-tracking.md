@@ -233,9 +233,8 @@ MyBatis 通过反射直接设置容器内部的 `initCollection` / `initMap` 字
 ### 3.2 领域实体（零 MyBatis 代码）
 
 ```java
-public class Order {
+public class Order extends AggregateRoot<Long> {
 
-    private Long id;
     private String orderNo;
     private TrackedList<OrderItem, Long> items;  // MyBatis 直接映射内部 initCollection
 
@@ -257,6 +256,8 @@ public class Order {
     }
 }
 ```
+
+> 聚合根仍须 `extends AggregateRoot<Long>`（不要只写 POJO 丢掉聚合根基类，否则丢失版本、事件与数据同步钩子能力）；聚合标识由基类的 `entityId` 承载。
 
 子项实现 `ITrackable`：
 

@@ -31,9 +31,11 @@ Order 聚合
 | 子对象形态 | 表设计 | 例子 |
 | --- | --- | --- |
 | 有独立 ID、独立行的实体 | **独立子表** | `OrderItem`（有 `id`，可单独 INSERT/DELETE） |
-| 无身份的内嵌值对象 | **父表 JSON 列** | `Customer`、`Address`、`Money` 等 `IValueObject` |
+| 无身份的内嵌值对象 | **父表 JSON 列（默认）** | `Customer`、`Address` 等 `IValueObject` |
 
-**Order 的取舍**：`OrderItem` 有 `id`、`order_id`、独立行，能被增删 → **独立子表** `t_order_item`；`Customer`、`Address`、`Money` 是内嵌值对象，没有独立身份，不单独成表 → **整列 JSON** 存在 `t_order` 上。
+> 内嵌值对象不单独成表（无独立身份），具体落列形态（整列 JSON 还是多列展开）按 §3.4 的 A/B 判据决定——如 `Money` 结构极稳定且常作查询/约束依据，按 A 类展开为 `amount_value` + `currency` 两列，不整列 JSON。
+
+**Order 的取舍**：`OrderItem` 有 `id`、`order_id`、独立行，能被增删 → **独立子表** `t_order_item`；`Customer`、`Address` 是内嵌值对象，没有独立身份，不单独成表 → **整列 JSON** 存在 `t_order` 上；`Money` 同属无身份值对象，但按 §3.4 判据走 A 类展开列。
 
 ### 2.2 判定二：子实体是否需要独立访问
 
@@ -180,7 +182,7 @@ CREATE INDEX idx_order_search_amount ON t_order (search_amount);
 
 一组表设计得是否合理，用三个问题检验，**都通过才算合理**：
 
-1. **一致性**：这一组表是否总能在**同一个事务**内保持一致？→ Order 两张表在 `@Transactional` 内整存整取，能保证。
+1. **一致性**：这一组表是否总能在**同一个事务**内保持一致？→ Order 两张表在**执行器经 `TransactionOperations` 开启的同一事务**内整存整取（`CommandExecutor` / `OutboxCommandExecutor`），能保证；仓储 / 聚合上**不要**自行加 `@Transactional`（见 [仓储设计原则 §1.5](./repository-design.md)、[应用层落地模式 §4.2](./application-collaboration.md)）。
 2. **边界**：子实体是否从不被聚合外单独访问/修改？→ `OrderItem` 只随 `Order` 增删，成立。
 3. **读写**：有没有因"一张表塞太多 JSON 导致没法查"或"多张表 join 太重"？→ Order 子表可独立过滤，合理。
 

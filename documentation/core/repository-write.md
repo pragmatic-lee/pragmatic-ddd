@@ -228,7 +228,7 @@ RuntimeException
 ### 4.3 捕获与处理规范
 
 - `catch (IllegalArgumentException e)` 处理 ID 缺失等契约违例；删除不存在聚合的行为由 `doRemove` 实现决定，不在框架内统一。
-- 乐观锁冲突捕获持久化层运行时异常后重试（重新 `findById` → 重放命令）。
+- 乐观锁冲突捕获持久化层运行时异常后重试（重新 `findById` → 重放命令）。**约定**：项目侧在 `doUpdate` 中把「0 行命中」转换为自定义的 `OptimisticLockConflictException`（继承 `PragmaticException` 或 `RuntimeException`，框架不内置该异常），调用方统一 `catch (OptimisticLockConflictException e)` 重试，避免捕获过宽吞掉其它异常。
 - 读模型对账链路中的一致性相关异常（STALE / ORPHAN 补救失败）定义在[投影读模型](./projection-read.md)的 `reconciliation` 子包，不在写模型职责内。
 
 ## 5. 总结速查

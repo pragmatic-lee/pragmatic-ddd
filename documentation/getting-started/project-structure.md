@@ -15,7 +15,7 @@
 |----|------|-------------------------------------------------------------------------------------------------------------|--------------------|
 | 领域层 Domain | 业务原子零件与契约 | 聚合/实体/值对象、仓储接口、领域事件、规则、投影、领域服务接口、外部依赖**声明**、参数对象                  | SQL/ORM、RPC、MQ 发送、事务、框架配置、协议 DTO、Input |
 | 应用服务层 Application | 编排领域逻辑、汇聚依赖 | Input、WriteService/ReadService、Factory/Updater/Resolver、四类原子领域服务**实现**、规则组装、事件订阅登记 | 直接 `new` 基础设施实现、聚合根业务行为、SQL/ORM |
-| 基础设施层 Infrastructure | 技术实现，落地领域层契约 | Repository、ProjectionQuery、DAO/Mapper、ACL 网关、配置源                                                   | 业务逻辑、领域规则、状态判定 |
+| 基础设施层 Infrastructure | 技术实现，落地领域层契约 | Repository、投影源（Source）/ 物化器、DAO/Mapper、ACL 网关、配置源                                            | 业务逻辑、领域规则、状态判定 |
 | 用户接口层 UI | 协议适配与参数转换 | Controller、协议 Request/Response、双向转换                                                                 | 业务编排、聚合调用、仓储直连 |
 
 ```text
@@ -98,12 +98,12 @@ domain/{agg}/
 │       ├── OrderOneQuery.java
 │       ├── OrderListQuery.java
 │       └── OrderPageQuery.java
-├── rule/                           # 规则表类型 + 消息码
-│   ├── OrderEntityRule.java        # 继承 EntityRule（空壳）
-│   └── OrderBrokenRuleRegistry.java # 继承 BrokenRuleRegistry
+├── rule/                           # 规则容器 + 消息码注册表
+│   ├── OrderRule.java              # 继承 EntityRule<Order>，在 public init() 中 addRule
+│   └── OrderRuleRegistry.java      # 继承 BrokenRuleRegistry（public + INSTANCE 单例）
 ├── event/                          # 领域事件（业务事实）
 │   ├── OrderCreatedEvent.java
-│   └── OrderPayedEvent.java
+│   └── OrderPaidEvent.java
 ├── dependency/                     # 外部依赖声明（仅端口，@ExternalDependency 接口）
 │   ├── IInventoryDependency.java
 │   └── IUserDependency.java
@@ -136,7 +136,15 @@ domain/{agg}/
 >
 > ⚠️ **投影要闭合**：子实体/值对象投影必须由聚合根级投影（含 `id` + `version`）包裹；根投影实现 `IAggregateProjection`，子投影不实现。
 >
-> ⚠️ **`operation/` 可选**：仅在用操作驱动建模时才需要；常规方法驱动建模不引入此包。`EntityOperation` 用注册表常量声明，不要为每个操作建一个子类文件。
+> ⚠️ **`operation/` 可选，按需启用**：`EntityOperation` 用注册表常量声明，不要为每个操作建一个子类文件。是否启用操作体系按下面判据（满足任一条 → 启用；都不满足 → `operationRegistry()` 返回 `null`）：
+
+| 是否需要 | 启用操作体系（`operationRegistry()` 返回 `INSTANCE`） | 不启用（返回 `null`） |
+| --- | --- | --- |
+| 事件因果追溯（事件要带 `operationCode`） | 需要 → 启用 | 不需要 |
+| 规则按操作激活（`hasOperation` / `hasAnyOperation` / `hasExceptOperation`） | 需要 → 启用 | 不需要 |
+| 仓储按操作细化 SQL / 审计 | 需要 → 启用 | 不需要 |
+
+不启用的后果：事件的 `operationCode` 为 `null`、不可调用 `recordOperation`（调用抛 `OperationException`）、规则不能按操作激活；业务方法里仍按"先 `recordOperation` 后 `collectEvent`"的写法仅在启用时才成立（未启用时直接 `collectEvent`，见 [核心：领域事件 §2](../core/domain-events.md)）。详见 [操作注册表设计](../best-practices/operation-registry-design.md)。
 
 #### 2.1.5 代码示例
 
@@ -144,8 +152,8 @@ domain/{agg}/
 // domain/order/model/Order.java
 public class Order extends AggregateRoot<Long> { ... }
 
-// domain/order/rule/OrderEntityRule.java
-public class OrderEntityRule extends EntityRule<Order> { ... }
+// domain/order/rule/OrderRule.java
+public class OrderRule extends EntityRule<Order> { ... }
 
 // domain/order/event/OrderCancelledEvent.java
 public class OrderCancelledEvent extends BaseDomainEvent { ... }
@@ -176,7 +184,7 @@ public class OrderCancelledEvent extends BaseDomainEvent { ... }
 
 - `service/`：原子能力零件（CAPABILITY/RULE/ATTRIBUTE/EVENT_SUBSCRIBER），纯原子可复用。
 - `rule/`：把 `service/` 的 `BUSINESS_RULE` 串联进 `EntityRule`，本身不承载单条校验。
-- 外部依赖（防腐层）由基础设施层 `dependency/` 统一承载；应用服务/订阅者直接注入基础设施层 ACL 网关做并列编排，网关之间不相互依赖。
+- 外部依赖（防腐层）按目标落位：跨应用边界在基础设施层 `dependency/`，同应用内聚合在应用层 `dependency/`；应用服务/订阅者只注入领域依赖端口（`I{目标}Dependency`），不直接依赖具体网关实现，网关之间不相互依赖。
 - `subscriber/`：把本聚合事件与 `service/` 的 `EVENT_SUBSCRIBER` 处理器登记为清单，不重复实现。
 
 #### 2.2.3 包结构示例
@@ -196,7 +204,7 @@ application/{agg}/
 ├── factory/OrderFactory.java
 ├── updater/OrderCancelUpdater.java
 ├── resolver/TotalPriceResolver.java
-├── rule/OrderRuleAssembler.java     # 串成 OrderEntityRule
+├── rule/OrderRuleAssembler.java     # 串成 OrderRule
 └── subscriber/OrderEventSubscriberRegistry.java
 ```
 
@@ -283,7 +291,7 @@ infrastructure/
 
 > ⚠️ **实现类不加 `Impl` 后缀**：如 `OrderRepository`（而非 `OrderRepositoryImpl`）。
 >
-> ⚠️ **不要建 `event/`、`reconciliation/` 包**：消息发布与对账由框架提供。
+> ⚠️ **基础设施层不要建 `event/`、`reconciliation/` 包**：消息发布与对账由框架提供（领域层仍需 `domain/{agg}/event/` 放领域事件定义，见 §2.1.2）。
 >
 > ⚠️ **不要建 `remote/` 等技术类型包**：远程调用统一归入 `dependency/{agg}/`（ACL 执行模板）；被多聚合复用时放 `dependency/shared/`，不要在每个聚合下各放一份。
 >
@@ -338,7 +346,7 @@ public class OrderController {
 
 ### 3.1 依赖倒置（DIP）
 
-领域层定义所有契约接口（`IRepository`、`I{Agg}ProjectionQuery`、`@ExternalDependency` 端口等）；基础设施层实现这些接口（含写读一体的 `{Agg}{Store}Source` 继承 `AbstractProjectionSource`）；应用层通过接口注入依赖。依赖方向为 `UI → Application → Domain ← Infrastructure`，领域层不感知任何外层。
+领域层定义所有契约接口（`IRepository`、`I{Agg}{Store}Source` 投影源端口、`@ExternalDependency` 端口等）；基础设施层实现这些接口（含写读一体的 `{Agg}{Store}Source` 继承 `AbstractProjectionSource`）；应用层通过接口注入依赖。依赖方向为 `UI → Application → Domain ← Infrastructure`，领域层不感知任何外层。
 
 ### 3.2 防腐层（ACL）怎么放
 
@@ -356,7 +364,7 @@ public class OrderController {
 | 消息发布 `IEventPublisher` | 框架 + 集成包 | 引入并配置，不建 `event/` 包 |
 | 读模型对账 `Reconciler` 等 | core | 源继承 `AbstractProjectionSource` 并覆写 `readVersion` / `rebuild`，不建 `reconciliation/` 包 |
 
-> ⚠️ **易错点**：在业务代码里新建 `event/`、`reconciliation/`、`acl/`（领域层）、`remote/` 包，都属于放错位置。消息发布与对账引擎由框架提供，你只需引入/配置，或在 `projection/replica/` 实现写读对账一体的 `{Agg}{Store}Source`（覆写 `readVersion` / `rebuild`）。
+> ⚠️ **易错点**：在基础设施层 / 应用层新建 `event/`、`reconciliation/`、`acl/`（领域层）、`remote/` 包，都属于放错位置（领域层 `domain/{agg}/event/` 放领域事件定义是**正常且必须的**）。消息发布与对账引擎由框架提供，你只需引入/配置，或在 `projection/replica/` 实现写读对账一体的 `{Agg}{Store}Source`（覆写 `readVersion` / `rebuild`）。
 
 ---
 
@@ -406,7 +414,7 @@ order-service/
 | 用户接口 UI | `api/{agg}/` + `controller/{agg}/` | 协议 Request/Response、双向转换                                      | Controller 直连聚合/仓储；Request 与 Input、Projection 与 Response 混用 |
 
 **新建聚合时你需要落地的清单**
-- 领域层：聚合/实体/值对象/枚举、仓储接口、投影（含 `projection/replica/` 的副本读侧窄化契约、`I{Agg}ProjectionQuery` 查询契约）、`IAggregateProjection`、领域事件、规则、消息注册表、参数对象、领域服务接口（四类）、外部依赖声明接口（仅端口）。
+- 领域层：聚合/实体/值对象/枚举、仓储接口、投影（含 `projection/replica/` 的副本读侧窄化契约、`I{Agg}{Store}Source` 投影源端口按需 `extends` 查询族）、`IAggregateProjection`、领域事件、规则、消息注册表、参数对象、领域服务接口（四类）、外部依赖声明接口（仅端口）。
 - 应用层：Input、WriteService、ReadService、Factory、Updater、Resolver、原子领域服务实现、规则表组装、事件订阅登记。
-- 基础设施层：Repository、ProjectionQuery、DAO/Mapper、dependency 网关（ACL 执行模板）、`projection/replica/` 的写读对账一体 `{Agg}{Store}Source`（继承 `AbstractProjectionSource`，覆写 `readVersion` / `rebuild`）、`IConfigurationSource`。
+- 基础设施层：Repository、投影源实现（`{Agg}{Store}Source` 继承 `AbstractProjectionSource`，覆写 `readVersion` / `rebuild`）、DAO/Mapper、dependency 网关（ACL 执行模板）、`IConfigurationSource`。
 - 用户接口层：Controller、协议 Request/Response、双向转换。

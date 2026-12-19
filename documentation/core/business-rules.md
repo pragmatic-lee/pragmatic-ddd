@@ -122,13 +122,13 @@ public record MessageCode(String localCode, String description) {
 #### 示例代码
 
 ```java
-public class InvoiceBrokenRuleRegistry extends BrokenRuleRegistry {
+public class InvoiceRuleRegistry extends BrokenRuleRegistry {
     public static final MessageCode TITLE_IS_EMPTY_ERROR =
             MessageCode.of("title_is_empty_error", "title为空");
     public static final MessageCode NO_IS_EMPTY_ERROR =
             MessageCode.of("no_is_empty_error", "编码为空");
 
-    public static final InvoiceBrokenRuleRegistry INSTANCE = new InvoiceBrokenRuleRegistry();
+    public static final InvoiceRuleRegistry INSTANCE = new InvoiceRuleRegistry();
 }
 ```
 
@@ -193,13 +193,15 @@ findRuleByMessageCode(MessageCode) / findRulesByMessageCode(MessageCode...);    
 
 #### 关键约束
 
-> **重要约束**：业务规则只校验**聚合自身**的不变量，不发起跨聚合、跨服务的调用。需要外部数据时，应通过参数在构造规则时注入（参考 `InvoiceEntityRule` 注入 `ScoreValidator`），而非在规则内部直接依赖仓储或远程服务。
+> **重要约束**：业务规则只校验**聚合自身**的不变量，不发起跨聚合、跨服务的调用。需要外部数据时，应通过参数在构造规则时注入（参考 `InvoiceRule` 注入 `ScoreValidator`），而非在规则内部直接依赖仓储或远程服务。
 
 #### 示例代码
 
 ```java
-public class InvoiceEntityRule extends EntityRule<Invoice> {
-    public InvoiceEntityRule() {
+public class InvoiceRule extends EntityRule<Invoice> {
+
+    @Override
+    public void init() {                       // 框架钩子：reset() 时被调用重建规则
         // 单参数适配：不关心旧实体，lambda 第二参忽略即可
         this.addRule((s, old) -> RuleCheckResult.of(StringUtils.isNotEmpty(s.getTitle())),
                 TITLE_IS_EMPTY_ERROR);
@@ -208,6 +210,8 @@ public class InvoiceEntityRule extends EntityRule<Invoice> {
     }
 }
 ```
+
+> **命名与初始化入口**：规则容器统一命名 `{聚合}Rule`、注册表 `{聚合}RuleRegistry`，规则在覆写的 `public void init()` 中 `addRule`（构造器可主动调一次 `init()` 完成首次注册）。`init()` 是 `IRuleBuild` 的 public 钩子、`EntityRule.reset()` 会调用它重建规则，故不可降为 `protected` 或改私有方法。完整范式见 [聚合业务规则](../best-practices/order-rule-pattern.md)。
 
 ### 2.6 激活条件：IActiveRuleCondition
 
@@ -262,7 +266,7 @@ public class Invoice extends AggregateRoot<String> {
 
     @Override
     protected BrokenRuleRegistry brokenRuleRegistry() {
-        return InvoiceBrokenRuleRegistry.INSTANCE;      // 提供消息码注册表
+        return InvoiceRuleRegistry.INSTANCE;      // 提供消息码注册表
     }
 
     public void changeTitle(String title) {
@@ -274,14 +278,16 @@ public class Invoice extends AggregateRoot<String> {
 
 ## 3. 关键机制与避坑指南
 
-### 3.1 校验两阶段：收集与抛异常分离
+### 3.1 校验两阶段：收集与抛异常分离（仅非模板路径）
 
 > **重要约束**：校验与抛异常是两步操作——先 `satisfiesRule` 收集违反，再 `throwBrokenRuleException` / `throwBrokenRuleAggregateException` 决定抛单条还是聚合异常；不调用抛异常方法就不会中断流程。
+>
+> **适用边界**：本节两步写法**只适用于不走执行器模板的路径**（如只读试算、直接调聚合的场景）。走 `execute()` / `UnitOfWork` 时，模板已自动完成这两步——应用服务方法里**不要再手动调用**，否则会双重校验（见 [应用层落地模式 §4.2](../best-practices/application-collaboration.md)）。
 
 ```java
 Invoice invoice = invoiceRepository.findById(invoiceId);
 invoice.changeTitle("");                                  // 触发可能违反不变量的变更
-if (!invoice.satisfiesRule(new InvoiceEntityRule())) {    // 收集违反
+if (!invoice.satisfiesRule(new InvoiceRule())) {    // 收集违反
     invoice.throwBrokenRuleAggregateException();          // 抛聚合异常中断流程
 }
 ```
@@ -357,8 +363,8 @@ RuntimeException
 | 元素 | 格式 | 示例 |
 | --- | --- | --- |
 | 消息码常量 | 大写 + 下划线，语义化后缀 `_ERROR` | `TITLE_IS_EMPTY_ERROR` |
-| 注册表类 | `{聚合}BrokenRuleRegistry`，继承 `BrokenRuleRegistry` | `InvoiceBrokenRuleRegistry` |
-| 注册表实例 | `{聚合}BrokenRuleRegistry.INSTANCE` | `InvoiceBrokenRuleRegistry.INSTANCE` |
-| 规则容器类 | `{聚合}EntityRule`，继承 `EntityRule<{聚合}>` | `InvoiceEntityRule` |
+| 注册表类 | `{聚合}RuleRegistry`，继承 `BrokenRuleRegistry` | `InvoiceRuleRegistry` |
+| 注册表实例 | `{聚合}RuleRegistry.INSTANCE` | `InvoiceRuleRegistry.INSTANCE` |
+| 规则容器类 | `{聚合}Rule`，继承 `EntityRule<{聚合}>`，规则在 `public init()` 中注册 | `InvoiceRule` |
 | 校验器类 | `{聚合}{维度}Validator`，实现 `ICheckRule<{聚合}>` | `InvoiceScoreValidator` |
-| 外部注入规则 | 构造器入参注入，规则内部不直接依赖仓储/远程 | `new InvoiceEntityRule(scoreValidator, gradeValidator)` |
+| 外部注入规则 | 构造器入参注入，规则内部不直接依赖仓储/远程 | `new InvoiceRule(scoreValidator, gradeValidator)` |

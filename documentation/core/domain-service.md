@@ -208,7 +208,7 @@ public interface IOrderPaidPointsGrantHandle
 
 ## 4. 定义方式（领域层）
 
-四类契约均只在领域层声明接口，不含实现。接口名必须**体现业务意图**，不得使用泛化占位词 `Handler` / `Processor` / `Rule` 作为接口名。
+四类契约均只在领域层声明接口，不含实现。接口名必须**体现业务意图**；**不能只用泛化占位词当整个接口名**（如 `IOrderHandler`、`IOrderEventProcessor`），但按下面命名表以 `Handle` / `Rule` / `Calculator` / `Generator` 作为**后缀**是允许且推荐的（如 `IOrderPaidSmsNotifyHandle`、`IOrderAmountLimitRule`）。
 
 ### 4.1 事件订阅契约
 
@@ -334,8 +334,8 @@ public class OrderEventSubscriberRegistry {
                                         OrderPaidSmsNotifyHandle orderPaidSmsNotifyHandle,
                                         OrderPaidPointsGrantHandle orderPaidPointsGrantHandle) {
 
-        evtManager.registerSubscriber("es", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
-        evtManager.registerSubscriber("redis-cache", OrderDataSyncEvent.class, orderRedisCacheHandle);
+        evtManager.registerSubscriber("es-projection-on-order-data-sync", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
+        evtManager.registerSubscriber("redis-cache-on-order-data-sync", OrderDataSyncEvent.class, orderRedisCacheHandle);
         evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, orderPaidSmsNotifyHandle);
         evtManager.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, orderPaidPointsGrantHandle);
     }

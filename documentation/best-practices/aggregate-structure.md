@@ -111,8 +111,15 @@
 | 查询条件对象 | `{Agg}{X}Query`（sealed 三族） | `domain/{agg}/projection/query/` | `model/` |
 | 仓储实现 | `extends Abstract{Agg}Repository` | `infrastructure/persistent/{agg}/repository/` | `domain/` |
 | 投影构件 | Projector / Source / Reducer / Replica / 版本 / 对账 | `infrastructure/persistent/{agg}/projection/…` | `domain/` |
-| 依赖适配器 | 实现 `I{Agg}{X}Dependency` | `infrastructure/dependency/{agg}/`（共享 `shared/`） | `application/` |
+| 依赖适配器（跨应用边界） | 实现 `I{Agg}{X}Dependency`，目标为外部系统 / 中间件 | `infrastructure/dependency/{agg}/`（共享 `shared/`） | `application/` |
+| 依赖适配器（同应用内聚合） | 实现 `I{Agg}{X}Dependency`，目标为同一应用内其他聚合，桥接对方应用服务 | `application/{agg}/dependency/` | `infrastructure/` |
+| 广播消息体 / 信封 | `{Agg}Payload` / `{Agg}BroadcastEnvelope extends AggregateMessageEnvelope` | `domain/{agg}/broadcast/` | — |
+| 广播订阅者实现 | `extends AbstractBroadcastSubscriber<T,P>` | `infrastructure/broadcast/{agg}/` | `domain/`、`application/{agg}/service/` |
 | 装配配置 | `@Configuration` | `infrastructure/config/`（聚合级 `config/{agg}/`） | `domain/` |
+
+> 两类依赖适配器的落位判据与原因见 [外部依赖声明落地模式 §4.1](./dependency-declaration.md)：跨应用边界放基础设施层（只依赖领域层契约），同应用内聚合放应用层（避免基础设施层反向依赖应用层）。同一端口类型按目标落位，不要一律塞进 `infrastructure/dependency/`。
+>
+> 广播订阅者与事件订阅者不同：事件订阅者（`EVENT_SUBSCRIBER` 契约实现）放 `application/{agg}/service/`，而**广播订阅者**（`AbstractBroadcastSubscriber` 子类）放基础设施层 `infrastructure/broadcast/{agg}/`——它属于对外消息通道的技术实现（见 [对外广播落地模式](./broadcast.md)）。
 
 **两条硬说明**
 

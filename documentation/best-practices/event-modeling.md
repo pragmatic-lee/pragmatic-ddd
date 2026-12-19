@@ -166,12 +166,14 @@ this.collectEvent(() -> OrderCreatedEvent.buildEvent(this));
 | 场景 | 推荐 |
 | --- | --- |
 | 构造期拿不到确定 ID（自增主键、仓储回填雪花 ID） | 延迟事件（强制） |
-| 事件内容在业务方法中已确定、ID 已有 | 即时事件 |
-| 事件构造开销大、可能不被发布 | 延迟事件 |
+| 事件内容在业务方法中已确定、ID 已有 | 即时事件（默认） |
+| Supplier 内包含 IO / 大对象构建（开销明确大于普通字段赋值） | 可延迟事件；否则一律即时 |
+
+> 除"ID 后生成必须延迟"外，其余场景**默认即时**；只有 Supplier 内确有可判定的 IO / 大对象构建开销时才延迟，不要凭"可能不被发布"这类模糊理由延迟。
 
 ## 6. 事件粒度
 
-一个业务操作可产生多个事件，每个事件表达一个**独立的领域事实**：
+一个业务操作可产生多个事件，每个事件表达一个**独立的领域事实**。前提是**这些事实都属于本聚合**——聚合只发布自己身上发生的事实，别的聚合的变化（库存扣减、积分发放）由各自聚合产生自己的事件，不由本聚合代发：
 
 ```java
 public void pay() {
@@ -179,23 +181,23 @@ public void pay() {
     this.paidAt = LocalDateTime.now();
     this.recordOperation(OrderOperationRegistry.PAY);
 
-    // 一个操作产生多个事件
+    // 一个操作产生本聚合的多个事件
     this.collectEvent(OrderPaidEvent.buildEvent(this));
-    this.collectEvent(PaymentReceivedEvent.buildEvent(this));
-    this.collectEvent(LoyaltyPointsEarnedEvent.buildEvent(this));
+    this.collectEvent(OrderPaymentRecordedEvent.buildEvent(this));
 }
 ```
+
+> ❌ **不要替别的聚合发事实**：`Order.pay()` 内 `collectEvent(InventoryDeductedEvent.buildEvent(this))` 会把事件的 `entityId` 指向订单，而事实本应归属库存聚合——库存扣减由库存聚合自行产生并发布 `InventoryDeductedEvent`、积分发放由用户/积分聚合自行发布，订单侧用订阅者响应 `OrderPaidEvent` 去驱动（见 [事件订阅领域服务落地模式](./event-subscriber-pattern.md)）。
 
 不要把多个事实合并成一个"大事件"：
 
 ```java
 // ❌ 反模式：一个事件塞多个事实
-this.collectEvent(OrderPaidAndInventoryDeductedAndPointsEarnedEvent.buildEvent(this));
+this.collectEvent(OrderPaidAndConfirmedEvent.buildEvent(this));
 
-// ✅ 推荐：拆分为独立事件
+// ✅ 推荐：拆分为独立事件（均属本聚合）
 this.collectEvent(OrderPaidEvent.buildEvent(this));
-this.collectEvent(InventoryDeductedEvent.buildEvent(this));
-this.collectEvent(LoyaltyPointsEarnedEvent.buildEvent(this));
+this.collectEvent(OrderPaymentRecordedEvent.buildEvent(this));
 ```
 
 ## 7. 事件与操作的关系

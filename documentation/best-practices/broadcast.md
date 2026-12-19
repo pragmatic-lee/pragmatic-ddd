@@ -30,12 +30,11 @@ domain/order/                      领域层（定义消息体 / 信封，仍属
     ├── OrderPayload.java                对外消息体（对外契约）
     └── OrderBroadcastEnvelope.java      继承 AggregateMessageEnvelope<OrderPayload>
 
-infrastructure/order/              基础设施层（订阅者实现与装配）
-└── broadcast/
-    └── OrderBroadcastSubscriber.java     继承 AbstractBroadcastSubscriber
+infrastructure/broadcast/order/    基础设施层（订阅者实现与装配；类型优先，不按聚合为第一级）
+└── OrderBroadcastSubscriber.java        继承 AbstractBroadcastSubscriber
 ```
 
-> 信封与消息体落在领域层（它们是领域对外表达的语义），订阅者实现与 `registerSubscriber` 装配落在基础设施层。
+> 信封与消息体落在领域层（它们是领域对外表达的语义），订阅者实现与 `registerSubscriber` 装配落在基础设施层 `infrastructure/broadcast/{agg}/`（与 `infrastructure/dependency/{agg}/` 同属"类型优先"的落法，见 [聚合目录落地骨架 §3.1](./aggregate-structure.md)）。
 
 ### 2.2 命名规范
 
@@ -131,17 +130,19 @@ public class OrderBroadcastSubscriber
 @Configuration
 public class OrderBroadcastConfig {
 
-    @Bean
-    public OrderBroadcastSubscriber orderBroadcastSubscriber(
-            IBroadcastMessenger messenger, IEventSerializer serializer) {
-        return new OrderBroadcastSubscriber(messenger, serializer);
+    public OrderBroadcastConfig(IEventRegistry eventRegistry,
+                                OrderBroadcastSubscriber orderBroadcastSubscriber) {
+        // 注册到事件管理器：框架不扫描 @Component，漏注册则事件发布后静默不触发
+        eventRegistry.registerSubscriber(
+                "order-broadcast",
+                OrderCreatedEvent.class,
+                orderBroadcastSubscriber);
     }
-
-    // 注册到事件管理器：领域事件发布后自动触发对外广播
-    // eventManager.registerSubscriber("order-broadcast", OrderCreatedEvent.class, subscriber);
 }
 ```
 
+> ⚠️ **必须显式注册**：广播订阅者同样经 `IEventRegistry.registerSubscriber(...)` 绑定（框架**不扫描** `@Component` 的 `IHandle` 实现，见 [事件订阅领域服务落地模式 §5.1](./event-subscriber-pattern.md)）；只在配置类里 `@Bean` 声明而不注册，事件发布后广播订阅者**不会触发**、无日志无异常。推荐把注册与普通事件订阅统一放进 `{Agg}EventSubscriberRegistry`。
+>
 > 一个聚合的多个广播订阅者复用同一个 `IBroadcastMessenger` 实例（无状态薄封装），topic 各自稳定。
 
 ### 4.5 RocketMQ 实现
@@ -172,6 +173,7 @@ IBroadcastMessenger messenger = new RocketBroadcastMessenger(producer);
 | 复用内部事件 `ITopicResolver` / topic | 内外链路耦合，破坏边界 | 用我方定义的对外广播端口 topic |
 | 为单个对接方开专属 topic | 退化为点对点，丧失广播意义 | 稳定公共 topic + 对接方独立消费组 |
 | 一个订阅者订阅多类事件 | 职责不清、灰度困难 | 一业务动作一订阅者，用 `causeOperation` 区分 |
+| 只声明广播订阅者 `@Bean` 不注册 | 框架不扫描 `@Component`，事件触发后广播静默不发送 | 在 `{Agg}EventSubscriberRegistry` 里 `registerSubscriber` 显式绑定 |
 | 消息体耦合内部事件结构 | 内部演进击穿对外契约 | payload 作为独立「对外 API」维护，向后兼容 |
 | 未 start 的 Producer 注入 | 发送抛 `BroadcastSendException` | 应用层负责 Producer 生命周期与 `start` |
 | 把幂等 / 乱序处理搬进核心域 | 违背「核心域不耦合外部消费者」 | `messageId` / `version` 去重丢弃由对接方侧负责 |

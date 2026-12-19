@@ -1097,13 +1097,13 @@ ProjectionExceptions.translate(() -> buildConditionQuery(condition), "buildCondi
 | `ProjectionException` | 读侧检索域抽象基类 | — | 可 `catch (PragmaticException)` 统一兜底 |
 | `ProjectionRetrieveException` | 存储通信 / 远程错误 / 反序列化失败 | 是 | ES 超时、连接失败 |
 | `ProjectionConditionException` | 条件无法翻译为该存储的检索请求 | 否 | 条件字段无对应索引 |
-| `ProjectionSearcherNotFoundException` | 无对应检索器 | 否 | 按源取用检索器时缺失 |
+| `ProjectionSearcherNotFoundException` | 无对应检索器（**历史兼容，现设计下不会抛出**） | 否 | 无（未支持查询族在编译期即失败） |
 | `ProjectionReducerNotFoundException` | 无对应裁剪器 | 否 | 源未注册目标子投影的裁剪器 |
 | `ProjectionSourceConflictException` | 同一源 id 重复登记不同实例 | 否 | 使用方自建装配期源注册表时的冲突（框架内已无此入口） |
 | `ProjectionSourceNotFoundException` | 按源 id 取源未登记 | 否 | 使用方自建按 id 取源的场合（框架内已无此入口） |
 | `ProjectionSourceAmbiguousException` | 多源且无默认源 | 否 | 需要唯一定源的场景 |
 
-> ⚠️ **不要把 `ProjectionSearcherNotFoundException` / `ProjectionReducerNotFoundException` 当「业务上查不到」处理**。它们表示装配缺失，属于接线 bug。**注意 `getReducer` 未注册时返回 `null` 而不抛异常**（见 §4.11），是否抛 `ProjectionReducerNotFoundException` 由读服务决定。
+> ⚠️ **不要把 `ProjectionReducerNotFoundException` 当「业务上查不到」处理**。它表示装配缺失，属于接线 bug。**注意 `getReducer` 未注册时返回 `null` 而不抛异常**（见 §4.11），是否抛 `ProjectionReducerNotFoundException` 由读服务决定（`ProjectionSearcherNotFoundException` 仅历史兼容，现设计下不会抛出）。
 >
 > `retrieve` 对已抛出的 `ProjectionException` 原样传递、不二次包装，因此调用方能准确区分「存储不可达」与「条件不支持」。
 
@@ -1367,9 +1367,9 @@ public class OrderEventSubscriberRegistry {
                                         OrderPaidSmsNotifyHandle orderPaidSmsNotifyHandle,
                                         OrderPaidPointsGrantHandle orderPaidPointsGrantHandle,
                                         OrderReconcileHandle orderReconcileHandle) {
-        evtManager.registerSubscriber("es", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
-        evtManager.registerSubscriber("redis-cache", OrderDataSyncEvent.class, orderRedisCacheHandle);
-        evtManager.registerSubscriber("reconcile", OrderDataSyncEvent.class,
+        evtManager.registerSubscriber("es-projection-on-order-data-sync", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
+        evtManager.registerSubscriber("redis-cache-on-order-data-sync", OrderDataSyncEvent.class, orderRedisCacheHandle);
+        evtManager.registerSubscriber("reconcile-on-order-data-sync", OrderDataSyncEvent.class,
                 orderReconcileHandle, DeliveryPolicy.DELAYED);
         evtManager.registerSubscriber("sms-notify-on-order-paid", OrderPaidEvent.class, orderPaidSmsNotifyHandle);
         evtManager.registerSubscriber("points-grant-on-order-paid", OrderPaidEvent.class, orderPaidPointsGrantHandle);
@@ -1578,8 +1578,8 @@ LIMIT #{pageSize}
 Order 业务方法 → markModified() / markCreated()
   └─ triggerDataSyncHook() → collectEvent(OrderDataSyncEvent.upsert(order))
        │                   └─ 删除态（isEntityDelete）→ collectEvent(OrderDataSyncEvent.purge(order))
-       └─ IEventRegistry 订阅("es", OrderDataSyncEvent.class, OrderDataSyncEsProjectionHandle)
-            │           订阅("redis-cache", ..., OrderRedisCacheHandle)
+       └─ IEventRegistry 订阅("es-projection-on-order-data-sync", OrderDataSyncEvent.class, OrderDataSyncEsProjectionHandle)
+            │           订阅("redis-cache-on-order-data-sync", ..., OrderRedisCacheHandle)
             └─ handleEvent(event)
                  ├─ PURGE          → 源.purge(id)
                  └─ UPSERT         → orderRepository.findById(id)
@@ -1739,7 +1739,7 @@ Optional.ofNullable(first.nextCursor())
 | 分页参数塞进条件 `record` | 条件与分页语义耦合、无法复用条件做滚动 | 分页由 `PageRequest` / `ScrollPosition` 单独传入 |
 | 条件中使用枚举类型 | 跨进程传输与枚举演进互相牵制 | 条件与投影中枚举一律降级为 `Integer` / `int` + 文案 `String` |
 | 投影字段直接引用领域值对象/子实体（如 `private Money amount`） | 读写模型演进耦合；副本反序列化受制于领域类型；绕过裁剪泄露内部口径 | 字段展开为扁平基础类型，值对象取值留在投影器内（参照 `amountOf(Money)`）；条件族与行投影同判 |
-| 把 `ProjectionSearcherNotFoundException` / `ProjectionReducerNotFoundException` 当「业务上查不到」处理 | 接线 bug 被掩盖成「查不到」 | 异常上抛不降级；注意 `getReducer` 未注册返回 `null`，由读服务显式抛异常 |
+| 把 `ProjectionReducerNotFoundException` 当「业务上查不到」处理 | 接线 bug 被掩盖成「查不到」 | 异常上抛不降级；注意 `getReducer` 未注册返回 `null`，由读服务显式抛异常（`ProjectionSearcherNotFoundException` 仅历史兼容，现设计下不会抛出） |
 | 读路径为拿最新数据回源聚合根 | 同步阻塞、绕过副本、副本落后无法暴露 | 读路径只读副本，落后由对账修复 |
 | 绕过源手写投影更新 | 事件路径与 resync 逻辑不一致 | 共用 `AbstractProjectionSource.sync` |
 | resync 重放单条事件 | 丢失的事件无法补齐副本 | 从写模型当前快照重建（findById → project → materialize） |

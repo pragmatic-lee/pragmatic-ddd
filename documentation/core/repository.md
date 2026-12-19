@@ -151,6 +151,8 @@ IRepository                           源（implements 查询族 SPI）
 
 > ⚠️ **重要约束**：`reconciliation` 子包不含任何调度组件。`Reconciler.reconcileAndResync` 是同步原语，检测到不一致立即补救；需要「延迟复核」规避「事件刚发布、副本尚未同步完」的竞态时，由调用方异步编排（调度器或发延迟消息到 Kafka / RocketMQ 重试）。
 
+**机制层 vs 落地层（推荐做法）**：机制层不内置调度是事实；但项目落地时**推荐**用事件驱动的 `DeliveryPolicy.DELAYED` 订阅者做写后延迟复核（订阅数据同步事件 → 延迟调用 `reconciliationManager.reconcile(...)`），不必自造调度。副本登记也无需业务手工做——框架侧由 `List<IReadModelReplica<?>>` 集合注入自动登记所有源（源自身即副本），业务只需贡献仓储（`ReconciliationContribution` 把聚合类型+仓储登记进 `ReconciliationRegistry`）。详见 [投影读模型代码落地指南 §4.12 / §4.14](../best-practices/projection-design.md)。
+
 ## 4. 异常与错误处理体系
 
 ### 4.1 继承关系
@@ -164,7 +166,7 @@ RuntimeException
      └─ ProjectionException               读侧检索域抽象基类
          ├─ ProjectionRetrieveException   存储通信 / 反序列化失败（可重试）
          ├─ ProjectionConditionException  条件无法翻译为该存储的检索请求（不可重试）
-         ├─ ProjectionSearcherNotFoundException   未登记对应 searcher（不可重试）
+         ├─ ProjectionSearcherNotFoundException   （历史兼容，现设计下不会抛出；未支持查询族表现为编译期错误）
          ├─ ProjectionReducerNotFoundException    未登记对应 reducer（不可重试）
          ├─ ProjectionSourceConflictException     同一源 id 重复登记不同实例（装配期）
          ├─ ProjectionSourceNotFoundException     按源 id 取源未登记
@@ -189,9 +191,9 @@ RuntimeException
 
 ### 4.3 捕获与处理规范
 
-- 写侧：`catch (IllegalArgumentException e)` 处理契约违例；乐观锁冲突捕获持久化层异常后重新 `findById` 拉取最新快照、重放命令。
+- 写侧：`catch (IllegalArgumentException e)` 处理契约违例；乐观锁冲突捕获 `doUpdate` 抛出的 `OptimisticLockConflictException`（项目自定义，见 [仓储写模型 §4.3](./repository-write.md)）后重新 `findById` 拉取最新快照、重放命令。
 - 读侧：`ProjectionExceptions` 的包装方法对已抛出的 `ProjectionException` 原样传递、不二次包装，调用方可准确区分「存储不可达」与「条件不支持」。
-- 不要把 `ProjectionSearcherNotFoundException` / `ProjectionReducerNotFoundException` 降级为「业务上查不到」——它们表示装配缺失，属接线 bug。
+- 不要把 `ProjectionReducerNotFoundException` 降级为「业务上查不到」——它表示装配缺失，属接线 bug（`ProjectionSearcherNotFoundException` 仅历史兼容，现设计下不会抛出）。
 - 对账侧：遍历 `ReconciliationManager.reconcile` 返回的 `Map<ReplicaKey, Reconciliation>`，对 `STALE` / `ORPHAN` 做监控埋点；`rebuild` 失败建议配合延迟重试而非同步阻塞。
 
 ## 5. 总结速查

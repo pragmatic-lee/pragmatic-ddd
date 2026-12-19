@@ -8,16 +8,22 @@
 
 仓储（Repository）是**聚合根的持久化出入口**，负责在聚合根与持久化存储之间架桥。接口定义在**领域层**（domain），实现落在**基础设施层**（infrastructure），领域层依赖接口、不感知任何持久化细节。
 
-在 order-example 中表现为两层结构：
+在 order-example 中表现为三层结构：
 
 ```text
-domain.order.repository.AbstractOrderRepository    // 领域层抽象类（继承框架 AbstractRepository）
-  └─ infrastructure.order.repository.OrderRepository // 基础设施层实现（注入 SqlSessionTemplate）
+domain.order.repository.IOrderRepository             // 领域层端口（extends IRepository，注入用）
+  └─ AbstractOrderRepository                          // 领域层抽象基类（extends AbstractRepository implements IOrderRepository）
+       └─ infrastructure.order.repository.OrderRepository // 基础设施层实现（注入 SqlSessionTemplate）
 ```
 
 ```java
-// 领域层：只声明"这个聚合怎么存取"，不出现任何 MyBatis / Spring 依赖
-public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order> {
+// 领域层端口：应用层 / 规则容器只注入这个类型
+public interface IOrderRepository extends IRepository<Long, Order> {
+}
+
+// 领域层抽象基类：承载 triggerDataSyncHook，子类只实现 doXxx
+public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order>
+        implements IOrderRepository {
 }
 
 // 基础设施层：实现真实落库，注入具体持久化组件
@@ -28,7 +34,7 @@ public class OrderRepository extends AbstractOrderRepository {
 }
 ```
 
-**设计含义**：聚合根的调用方（应用层）只依赖领域层的 `AbstractOrderRepository`，即便把 MyBatis 换成 JPA / JdbcTemplate，应用层代码零改动。
+**设计含义**：聚合根的调用方（应用层 / 规则容器）**只注入领域层端口 `IOrderRepository`**（不是 `AbstractOrderRepository` 抽象基类，更不是基础设施具体实现 `OrderRepository`），即便把 MyBatis 换成 JPA / JdbcTemplate，应用层代码零改动。`AbstractOrderRepository` 的存在是为了让实现侧统一继承 `triggerDataSyncHook` 逻辑，不作为注入类型。
 
 ### 1.2 写读分离：命令侧仓储与查询侧契约
 

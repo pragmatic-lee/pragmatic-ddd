@@ -28,7 +28,7 @@ public interface IEnumValue<T, K extends Enum<?>> {
 
 ## 2. 如何定义
 
-实现 `IEnumValue<T, 自身>` 接口，`value` 与 `name` 分离。code 用**数字**（`Integer`）：
+实现 `IEnumValue<T, 自身>` 接口，`value` 与 `name` 分离。下面以数字 code（`Integer`）为例；`String` code 同样合法，选型判据见 §3.1：
 
 ```java
 import java.util.Arrays;
@@ -88,6 +88,8 @@ OrderStatus status = OrderStatus.of(2);   // → OrderStatus.PAID
 | 数字（`Integer` / `Long`，如 `2`） | 存储紧凑、占位小；适合内部状态机 | DB 中可读性差，需枚举映射表对照 |
 
 框架 `CODE` 策略对两者一视同仁——`getValue()` 返回什么就持久化什么（数字存 INT 列、字符串存 VARCHAR 列）。**无论选哪种，发布后都不可修改。**
+
+**选型判据**（硬判，不靠感觉）：需对外暴露 / 跨系统传输 / 可读性要求高 → `String`；纯内部状态机、不对外 → 数字（`Integer` / `Long`）。**同一项目统一一种默认**（除非个别枚举有强理由），避免同一聚合内混用；DB 可读性 < 跨系统契约稳定性时以契约为先。
 
 ## 4. 枚举 vs 值对象
 

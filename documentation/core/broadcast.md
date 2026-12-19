@@ -152,7 +152,7 @@ public class OrderBroadcastSubscriber
     public OrderBroadcastSubscriber(IBroadcastMessenger messenger,
                                     IEventSerializer serializer) {
         super(messenger, serializer,
-              "external-order-topic",   // 对接方约定的 topic
+              "order-events-v1",        // 我方定义的公共对外 topic（对接方订阅它）
               "order-broadcast");       // 发送方编码
     }
 
@@ -276,7 +276,7 @@ BroadcastEnvelopeException e = BroadcastExceptions.wrapEnvelope("serialize", ori
 
 ## 6. 命名规范速查
 
-结合框架事实约束（类以 `I` 开头标识接口、订阅者/信封以聚合语义命名、topic 用对接方约定字符串），约定如下：
+结合框架事实约束（类以 `I` 开头标识接口、订阅者/信封以聚合语义命名、topic 由我方定义公共端口字符串），约定如下：
 
 | 元素 | 格式 | 示例 |
 | --- | --- | --- |

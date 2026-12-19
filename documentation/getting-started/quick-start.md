@@ -78,9 +78,9 @@ public class Order extends AggregateRoot<Long> {
     public void cancel() {
         this.status = "CANCELLED";
         this.markModified();
-        this.getNewVersion();  // 触发版本递增
-        this.recordOperation(OrderOperationRegistry.CANCEL);
+        this.recordOperation(OrderOperationRegistry.CANCEL);   // 先记录操作
         this.collectEvent(new OrderCancelledEvent(String.valueOf(this.getEntityId())));
+        // 版本由 collectEvent 内部回填（getNewVersion()），业务方法不要手动调用
     }
 
     // --- 框架要求的两个抽象方法 ---
@@ -100,6 +100,21 @@ public class Order extends AggregateRoot<Long> {
     public String getStatus() { return status; }
 }
 ```
+
+本例启用了操作体系，需补一张操作注册表（业务方法 `recordOperation` 与事件 `operationCode` 的来源）：
+
+```java
+public class OrderOperationRegistry extends OperationRegistry {
+    public static final OrderOperationRegistry INSTANCE = new OrderOperationRegistry();
+
+    public static final EntityOperation CANCEL = EntityOperation.of("CANCEL", "取消订单");
+
+    private OrderOperationRegistry() {
+    }
+}
+```
+
+> 若暂不需要操作体系，可让 `operationRegistry()` 返回 `null`，并去掉业务方法里的 `recordOperation`——但这样事件的 `operationCode` 为 null、无法按操作激活规则（详见 [操作注册表设计](../best-practices/operation-registry-design.md)）。
 
 ## 3. 定义规则
 
@@ -122,7 +137,7 @@ public class OrderRule extends EntityRule<Order> {
     }
 
     @Override
-    protected void init() {
+    public void init() {                       // 框架钩子，必须 public（reset() 会调用）
         addRule((order, old) ->
                         order.getAmount() > 0 ? RuleCheckResult.pass()
                                               : RuleCheckResult.fail(),
@@ -147,21 +162,26 @@ public class OrderCancelledEvent extends BaseDomainEvent {
 ## 5. 定义仓储
 
 ```java
-public class OrderRepository implements IRepository<Long, Order> {
+// 仓储实现：继承 AbstractRepository（不要直接 implements IRepository 覆写 insert/update）
+// AbstractRepository 在 insert/update/remove 前统一触发 triggerDataSyncHook，
+// 聚合自身的异构同步事件由此产生；直接覆写 insert/update 会绕过钩子导致副本无事件。
+public class OrderRepository extends AbstractRepository<Long, Order> {
 
     @Override
-    public void insert(Order order) { /* INSERT ... */ }
+    protected void doInsert(Order order) { /* INSERT ... */ }
 
     @Override
-    public void update(Order order) { /* UPDATE ... WHERE version = oldVersion */ }
+    protected void doUpdate(Order order) { /* UPDATE ... WHERE version = oldVersion */ }
+
+    @Override
+    protected void doRemove(Order order) { /* DELETE ... */ }
 
     @Override
     public Order findById(Long id) { /* SELECT ... */ return null; }
-
-    @Override
-    public void remove(Order order) { /* DELETE ... */ }
 }
 ```
+
+> `IRepository.save()`（新增 / 更新 / 删除路由）与 `findById` / `existsById` 等是接口默认方法，无需覆写；只实现 `doInsert` / `doUpdate` / `doRemove` / `findById`。详见 [仓储写操作](../core/repository-write.md)。
 
 ## 6. 执行命令
 
@@ -174,6 +194,9 @@ IEventManager eventManager = new ThreadPoolEventManager(LocalEventManagerConfig.
 eventManager.start();
 
 // 事务抽象：把聚合落库绑定到数据库事务，单聚合多表整体原子
+// 注意：SpringTransactionOperations 位于 pragmatic-ddd-spring-boot 模块，由 Spring 容器提供
+// （platformTransactionManager 即 Spring 的 PlatformTransactionManager Bean）。
+// 只用 core 的非 Spring 场景改用 core 自带的事务抽象，或引入 starter 让自动装配就位（见 §1 tip）。
 TransactionOperations txOps = new SpringTransactionOperations(platformTransactionManager);
 
 CommandExecutor executor = new CommandExecutor(eventManager, txOps);
@@ -200,7 +223,7 @@ eventManager.shutdown();
 ```
 
 ::: tip 试跑（Dry-run）
-如果只想校验不落库，用 `executor.tryExecute(order, rule, repository, Order::cancel)`，返回 `DryRunResult`，零副作用。
+如果只想校验不落库，用 `executor.tryExecute(order, rule, repository, Order::cancel)`，返回 `DryRunResult`。注意：**试跑不落库、不发事件，但已执行领域逻辑、会改变聚合的内存状态并清空暂存事件**，因此试跑过的聚合实例**必须丢弃**，不可再用于真实 `execute`（详见 [核心：应用服务](../core/application-service.md)）。
 :::
 
 ---

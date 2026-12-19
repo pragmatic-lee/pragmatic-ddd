@@ -66,7 +66,7 @@ public class OrderRuleRegistry extends BrokenRuleRegistry {
 
 - 注册表子类**必须为 `public`**，消息码常量用 `public static final MessageCode` 声明。
 - `code` 与常量字段名**完全一致**，便于追踪与对账：`ORDER_AMOUNT_POSITIVE = MessageCode.of("ORDER_AMOUNT_POSITIVE", ...)`。
-- **不带聚合/领域前缀**，全大写下划线；跨聚合允许同 `code` 重名（各自注册表独立，互不影响）。
+- **带聚合前缀 + 全大写下划线**（如 `ORDER_AMOUNT_POSITIVE`），便于跨注册表阅读与排障；跨注册表 `code` 重名在技术上仍允许（各自注册表独立，互不影响），但不建议。
 - 不收敛为公共枚举词表——新增业务类型直接加新码，不改公共词表。
 - 提供 `public static final INSTANCE` 单例与 `private` 构造，避免重复 new；规则临时性强时可用基类静态工厂 `BrokenRuleRegistry.of(code1, code2, ...)` 内联构建，无需独立类。
 

@@ -138,7 +138,7 @@ public class OrderEventTopicConfig {
 public class OrderEventSubscriberRegistry {
     public OrderEventSubscriberRegistry(IEventRegistry evtManager,
                                         OrderDataSyncEsProjectionHandle orderDataSyncEsProjectionHandle) {
-        evtManager.registerSubscriber("es", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
+        evtManager.registerSubscriber("es-projection-on-order-data-sync", OrderDataSyncEvent.class, orderDataSyncEsProjectionHandle);
     }
 }
 ```

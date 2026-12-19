@@ -99,7 +99,7 @@ IEntity<T>                    实体标识契约（暴露 getEntityId）
 
 **规则校验（委托 `BrokenRuleObject`）**
 
-聚合根组合持有规则违反收集器，无需自建校验设施：`addBrokenRule(MessageCode)` / `addParamBrokenRule(...)` 追加违反；`getBrokenRules()` 只读查询；`throwBrokenRuleException()`（单条）/ `throwBrokenRuleAggregateException()`（全量）抛出；`satisfiesRule(IRule<?>)` 执行规则。校验触发时机由应用层决定，业务方法内不自行校验。
+聚合根组合持有规则违反收集器，无需自建校验设施：`addBrokenRule(MessageCode)` / `addParamBrokenRule(...)` 追加违反；`getBrokenRules()` 只读查询；`throwBrokenRuleException()`（单条）/ `throwBrokenRuleAggregateException()`（全量）抛出；`satisfiesRule(IRule<?>)` 执行规则。走 `execute()` 时校验由模板第 2 步统一触发，应用服务方法不再手动调 `satisfiesRule`；只有非模板路径（如只读试算）才自行两步（见 [应用层落地模式 §4.2](./application-collaboration.md)）。业务方法内不自行校验。
 
 **版本号与乐观锁**
 
@@ -151,7 +151,7 @@ protected abstract OperationRegistry operationRegistry();     // 操作注册表
 ```java
 @Override
 protected BrokenRuleRegistry brokenRuleRegistry() {
-    return OrderBrokenRuleRegistry.INSTANCE;
+    return OrderRuleRegistry.INSTANCE;
 }
 
 @Override
@@ -230,7 +230,7 @@ public void update(OrderUpdateData data) {
 
 ### 3.4 参数对象：用 `IParamObject` 收敛入参
 
-构造函数或业务方法的入参过多（一般超过 5 个，或参数明显成组出现）时，不要逐个列参，而是封装成一个参数对象整体传入，并让该对象**实现 `IParamObject` 标记接口**。这样既避免了超长参数列表难以阅读、容易传错顺序，也让入参结构可复用、可演进——新增字段只改参数对象，不改方法签名。
+构造函数或业务方法的入参较多时，不要逐个列参，而是封装成一个参数对象整体传入，并让该对象**实现 `IParamObject` 标记接口**。这样既避免了超长参数列表难以阅读、容易传错顺序，也让入参结构可复用、可演进——新增字段只改参数对象，不改方法签名。
 
 `IParamObject` 只是**数据容器**标记：类上加 Lombok 注解（如 `@Data`）即可，**不需要手写构造函数**来初始化，字段经 setter 或工厂赋值。
 
@@ -254,7 +254,7 @@ public Order(OrderInitData data) { ... }
 public void update(OrderUpdateData data) { ... }
 ```
 
-**判定原则**：入参 ≤ 3 个且短小稳定时可直接列参；一旦超过 5 个，或参数经常成组出现、未来可能继续增加，就应封装为 `IParamObject` 数据容器。
+**判定原则（可机械执行）**：入参 ≤ 3 个且为简单值可直接列参；**≥ 4 个一律封装为 `IParamObject` 数据容器**；参数成组出现（即使 ≤ 3 个，如同一业务对象的多字段）同样封装，避免后续加字段改签名。
 
 **与领域对象不同**：参数对象是纯数据容器——只声明字段、加 `@Data` 即可，不放任何业务逻辑、不继承领域基类。这里的 `@Data` 是被鼓励的；而聚合根禁用 `@Data`（见 §3.5）、值对象禁用 `@Data`（见 [值对象最佳实践](./value-object.md)），注意区分。
 
