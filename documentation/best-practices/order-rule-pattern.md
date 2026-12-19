@@ -96,6 +96,8 @@ public interface IOrderCustomerPermissionService extends IDomainService {
 }
 ```
 
+> 契约实现（应用层）**只负责取数并转换为 `RuleCheckResult`，不重复判定不变量**——判定逻辑（该不该拒绝）仍在规则容器的 `addRule` Lambda 里；否则同一不变量两处判断，规则容器失去单一来源。
+
 ### 4.3 规则容器
 
 继承 `EntityRule<Order>`，构造器注入所需外部契约，在私有 `registerRules()` 中通过 `addRule` 注册全部不变量。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据的规则调用注入契约的方法。

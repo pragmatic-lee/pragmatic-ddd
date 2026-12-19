@@ -136,6 +136,8 @@ public class OrderWriteService extends AbstractApplicationService
 
 > 事件发布后的清理由模板内置，继承 `AbstractApplicationService` 无需手动调用；仅在自研编排时需要。
 >
+> 第 2 步的规则校验同样由模板内置。**走 `execute()` 的用例不得在应用服务方法里再手动调用 `aggregate.satisfiesRule(rule)` 或 `throwBrokenRule*Exception()`**——重复调用会造成双重校验、违反状态与事件被处理两次。只有不走模板的场景（如只读试算）才自行走"收集 → 抛异常"两步（见 [核心：业务规则 §3.1](../core/business-rules.md)）。
+>
 > 第 3、4 步的**事务边界完全由子类的 `persistAndDispatch` 钩子决定**，模板不感知事务。`CommandExecutor` 与 `OutboxCommandExecutor` 都遵循"事务内只落库、提交后再发事件"：前者提交后直发 MQ（不保证事件不丢），后者提交后走 eager 推送 + Relay 兜底（保证事件不丢）。
 >
 > 仓储不管理事务（见 [仓储设计原则 §1.5](./repository-design.md)）：事务由执行器经 `TransactionOperations` 开启，仓储需用 Spring 托管的 `SqlSessionTemplate` 自动加入当前事务。
@@ -542,6 +544,8 @@ public ResponseEntity<ErrorResponse> handleBrokenRule(BrokenRuleException e) {
 | 反模式 | 问题 | 正确做法 |
 | --- | --- | --- |
 | 应用服务里写业务规则 / 状态判断 | 业务逻辑泄漏到应用层、不可复用 | 业务逻辑内聚聚合根，校验走规则容器 |
+| 走 `execute()` 的用例又手动调 `satisfiesRule` / 抛异常 | 与模板第 2 步重复校验，违反状态与事件被处理两次 | `execute()` 已内置校验与抛异常，应用服务只传规则容器、不再手动调用；仅非模板路径才自行两步 |
+| 应用服务 / 领域服务实现里写 `if` 校验逻辑 | 不变量散落在应用层，规则容器形同虚设、无法统一收集 | 不变量判定集中在 `OrderRule.registerRules()`；外部校验契约的实现只做取数 / 转换返回 `RuleCheckResult`，不重复判定 |
 | 绕过 `execute()` 手动编排放事件 / 清状态 | 模板顺序丢失、事件清理遗漏 | 统一走 `execute()` / `tryExecute()` |
 | Updater / Factory 里做校验或持久化 | 职责混杂、模板被打断 | Updater 只转换 + 调充血方法；校验 / 持久化交模板 |
 | 每个方法 new 一个执行器 / 事件管理器 | 资源浪费、语义漂移 | 构造器注入一次，复用 `AbstractApplicationService` |
