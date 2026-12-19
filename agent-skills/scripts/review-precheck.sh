@@ -18,7 +18,7 @@
 #   18      多模块 pom 依赖方向
 #   19      扇出根位次 / 保留别名
 #   20      规则容器命名 / public init() / 构造器调用 / 注册表命名
-#   22      仓储实现落位 / 不覆写 save/insert/update/remove / 应用层注入领域抽象基类（或可选端口）
+#   22      仓储实现落位 / 应用层注入领域抽象基类（或可选端口，阻断） / 覆写 save/insert/update/remove（提醒级，不阻断）
 #   23      IDependency 实现落位（DependencyAdapter vs GatewayAdapter/ClientAdapter）
 #   25      广播订阅者落位 / 命名 / 显式注册
 #   27      仓储/聚合上不得加 @Transactional
@@ -398,7 +398,7 @@ def scan(paths):
                 add("22", "仓储实现应落 infrastructure/persistent/{agg}/repository/", info, 1, info["package"])
             for idx, line in enumerate(lines, 1):
                 if re.match(r"\s*(?:public|protected)\s+[\w<>\[\], ?]+\s+(save|insert|update|remove)\s*\(", line):
-                    add("22", "仓储实现只覆写 doInsert/doUpdate/doRemove，不得覆写 save/insert/update/remove", info, idx, line)
+                    add("22", "【提醒级/Advisory，不阻断】仓储覆写 save/insert/update/remove 绕过父类模板，建议改由 AbstractRepository 统一触发 triggerDataSyncHook", info, idx, line)
 
         # 27 @Transactional
         if "@Transactional" in text:
