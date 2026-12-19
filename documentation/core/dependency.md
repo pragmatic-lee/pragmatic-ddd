@@ -79,15 +79,17 @@ public interface IDependency { }   // 纯标记，供框架识别业务侧定义
 
 ```java
 public enum DependencyType {
-    AGGREGATE,          // 外部聚合：同一系统内的其他聚合根
+    AGGREGATE,          // 外部聚合：同一应用内的其他聚合根
     EXTERNAL_SYSTEM     // 外部系统：系统边界之外的服务、第三方 API
 }
 ```
 
 | 枚举值 | 语义 |
 | --- | --- |
-| `AGGREGATE` | 外部聚合：同一系统内的其他聚合根（默认值） |
+| `AGGREGATE` | 外部聚合：同一应用内的其他聚合根（默认值） |
 | `EXTERNAL_SYSTEM` | 外部系统：系统边界之外的服务、第三方 API |
+
+> `type` 描述依赖性质（目标是聚合还是外部系统），**实现落位另按 §3.5 的"是否跨应用边界"判定**，两者不是同一维度：跨应用边界的依赖实现放基础设施层，同一应用内聚合的实现放应用层。
 
 ## 3. 关键机制与避坑指南
 
@@ -174,6 +176,8 @@ public class Order extends AggregateRoot<Long> {
 | 外部派生值入领域 | ACL 响应转换产出领域值后可持久化为聚合字段 | 禁入领域模型的是外部契约对象（`Request` / `Response` / DTO），不是转换后的数据本身（见 §3.4） |
 | 实现内容 | 实现类只做简单封装与转发，不含业务计算与编排 | 业务逻辑归调用方或 ACL 转换环节（见 §3.5） |
 | 实现落位 | 跨应用边界 → 基础设施层；同应用内聚合 → 应用层 | 避免基础设施层反向依赖应用层；写库 / ES 异构归仓储 / 投影（见 §3.5） |
+| 读另一个聚合数据 | 写侧决策 → `IDependency`；规则校验 → `IDomainService`；查询展示 → 投影读源 | 三类场景对照见 [落地模式 §4.1](../best-practices/dependency-declaration.md) |
+| 直注组件 vs 走端口 | 对方聚合本用例要写且同事务 → 工作单元直注；只读 → 走端口 | 判别主线见 [落地模式 §4.1](../best-practices/dependency-declaration.md) |
 
 **下一步阅读**
 

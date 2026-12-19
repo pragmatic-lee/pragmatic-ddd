@@ -89,6 +89,36 @@ application/order/
 
 > 这两类已有专门抽象和职责边界，再塞进 `IDependency` 会造成概念重叠、职责混淆、依赖可视化语义失真。
 
+**读另一个聚合的数据：三类场景怎么选**
+
+`IDependency` 既声明"依赖什么能力"，也声明"依赖什么数据"——读另一个聚合数据的写法取决于用途，不是一律走 `IDependency`：
+
+| 场景 | 走法 | 依据 |
+| --- | --- | --- |
+| 写侧业务逻辑要另一个聚合的数据做决策（如按用户等级算折扣） | `IDependency` 端口，方法返回领域值；实现落位仍按 §4.1 决策表 | 本文 §4.2 的 `IUserDependency` 即为读依赖示例 |
+| 规则校验要查另一个聚合（如校验下单资格） | `IDomainService` 契约（`BUSINESS_RULE` 类），由应用层实现，规则容器只持接口引用 | [聚合业务规则 §4.2](./order-rule-pattern.md) |
+| 查询展示要合并另一个聚合的数据（如订单列表显示客户名） | 投影 / 读源；JOIN 其它聚合业务表默认不允许，确需时用独立根接口 `I{Agg}ViewProjection`，不进本聚合投影体系 | [投影读模型 §4.15.9](./projection-design.md) |
+
+> 前提：聚合之间只持有对方的 ID、不持有领域对象引用（见 [聚合设计原则 §1.2](./aggregate-design.md)）。读到的对方数据以领域值（基本类型 / `String` / 值对象 / 枚举）承载，不把对方聚合对象或外部契约对象引入本聚合。
+
+**"直注组件"还是"走 `IDependency`"：一条判别主线**
+
+同一应用服务里既可能直接注入某聚合的仓储 / Factory（工作单元），又可能对另一聚合走 `IDependency` 端口。这不是矛盾，判断依据只有一条——**本用例中对方聚合是否要被写（改状态）**：
+
+| 本用例中对方聚合 | 走法 | 原因 |
+| --- | --- | --- |
+| **要写，且要求同一事务** | 工作单元：本服务直接注入对方仓储 / Factory / Updater / 规则，统一 `register` + `commit`（见 [应用层落地模式 §4.9](./application-collaboration.md)） | 必须直接持有对方仓储才能 `save`，事务才能统一；这是"联合写"的特权 |
+| **不写，只取它的数据 / 能力为我所用** | `IDependency` 端口（写侧决策）/ `IDomainService`（规则校验）/ 投影读源（查询展示），按上面三类场景选 | 用端口声明依赖、解耦对方内部结构变化，架构血缘可追踪 |
+
+对照：
+
+- 支付订单 + 扣减库存 → 两个都写 → 工作单元直注；
+- 下单按用户等级算折扣（用户不变）→ 只读 → `IUserDependency`；
+- 规则校验下单资格 → 只读 → `IDomainService`；
+- 销售单推采购单（异步，销售单已完成不再改）→ 只读销售单数据 → `ISalesOrderDependency`。
+
+> "只读却直接注入对方仓储"不是不行，但会丢掉依赖声明（架构血缘）与解耦边界（对方仓储变化直接侵入你的应用服务），因此约定：只读一律走端口。
+
 ### 4.2 领域层声明端口
 
 在 `domain/order/dependency/` 下定义接口，继承 `IDependency` 并标注 `@ExternalDependency`。`targetName` 必填且全局唯一；`type` 默认 `AGGREGATE`，跨系统边界显式声明 `EXTERNAL_SYSTEM`：
@@ -110,6 +140,8 @@ public interface IUserDependency extends IDependency {
     boolean isUserQualified(String userId);
 }
 ```
+
+> 这是**读依赖的标准写法**：端口方法只返回领域值（基本类型 / `String` / 值对象 / 枚举），不返回对方聚合对象或外部契约对象。消费方构造注入端口后取值使用，例见 §4.4。三类"读另一个聚合数据"场景的完整对照见 §4.1。
 
 ### 4.3 跨应用边界依赖的实现（基础设施层）
 
@@ -227,6 +259,7 @@ public class UserPointsDependencyAdapter
 - **接口以 `I` 开头、继承 `IDependency`**：供架构扫描统一识别。
 - **实现内容只做封装转发**：实现类不含业务计算、领域规则与复杂编排，业务逻辑归调用方或 ACL 转换环节（见 §4.1）。
 - **实现位置按依赖目标选**：跨应用边界 → 基础设施层，同应用内聚合 → 应用层；写库归仓储、ES 异构归投影，不走 `IDependency`（见 §4.1）。
+- **读另一个聚合数据按用途选路**：写侧决策用 `IDependency`，规则校验用 `IDomainService`（`BUSINESS_RULE`），查询展示用投影读源（跨表 JOIN 时才用 `I{Agg}ViewProjection`），三类对照见 §4.1。
 - **`type` 默认 `AGGREGATE`**：跨系统边界显式声明 `EXTERNAL_SYSTEM`（见 [core/dependency.md §2.3](../core/dependency.md)）。
 - **端口消费在应用层**：端口由应用层服务 / 事件订阅者构造注入消费；外部调用经事件订阅者 / 应用服务触发（见 [事件订阅领域服务落地模式](./event-subscriber-pattern.md)），**不进本聚合数据库事务**，避免外部不可用导致本地事务回滚风暴。
 - **外部派生值可入领域**：被禁止进入领域模型的是**外部契约对象**（对方 `Response` / DTO），不是数据本身。外部返回值经 ACL 转换为领域值后，可作为聚合字段随本聚合事务落库（见 [core/dependency.md §3.4](../core/dependency.md)）。

@@ -215,7 +215,7 @@ topic 由应用级 `ConfigurableTopicResolver` 解析（默认 `data_sync_event`
 - [事件管理器装配与选择](./event-manager-config.md)：`IEventManager` 三选一装配原则与本地线程池实现
 - [RocketMQ 配置设计原则](./rocketmq-config.md)：与 Kafka 平行的另一实现，互斥切换
 - [Outbox 链路装配](./outbox-config.md)：事务性发件箱与 `IEventSerializer` 共用端口（Kafka 下用 `KafkaEventSerializer`）
-- [事件建模指南](./event-modeling.md)：事件只带聚合标识的建模规范
+- [事件建模指南](./event-modeling.md)：事件携带聚合标识与判断所需值、判断直接用与写入回源分级、`buildEvent` 工厂的建模规范
 - [投影读模型代码落地指南](./projection-design.md)：事件订阅落地（`OrderEventSubscriberRegistry`）
 - [聚合目录落地骨架](./aggregate-structure.md)：应用级配置与聚合级配置的位置划分
 - [核心：领域事件](../core/domain-events.md)：`IEventManager` / `ITopicResolver` 端口

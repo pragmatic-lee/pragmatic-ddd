@@ -254,7 +254,12 @@ public interface IInventoryDeductionOnOrderPaid
 }
 ```
 
-当库存是**同系统内的其他聚合**时，订阅者经其应用服务发起；当库存是**外部系统**时，订阅者不应触碰其仓储或应用服务，而应在领域层声明一个外部依赖端口（框架 `io.pragmatic.ddd.dependency` 的 `@ExternalDependency` + `IDependency`），以依赖倒置方式跨系统调用：
+订阅者要写另一个聚合时，**统一在领域层声明依赖端口**（框架 `io.pragmatic.ddd.dependency` 的 `@ExternalDependency` + `IDependency`），只注入端口、不直接触碰对方的仓储或应用服务：
+
+- **同应用内的另一个聚合**：端口 `type = AGGREGATE`，实现放**应用层**——由应用层桥接对方应用服务完成写入，保持聚合边界独立（见 [外部依赖声明 §3.5](./dependency.md)）。
+- **外部系统**：端口 `type = EXTERNAL_SYSTEM`，实现放**基础设施层**的防腐适配器，封装 HTTP / RPC 调用。
+
+实现落位见 [外部依赖声明落地模式](../best-practices/dependency-declaration.md) §4.1。示例为外部系统场景：
 
 ```java
 // 领域层声明：本订阅者依赖外部库存系统（扣减能力），仅描述契约，不感知远程调用细节（依赖倒置）

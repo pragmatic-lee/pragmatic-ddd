@@ -1761,4 +1761,4 @@ Optional.ofNullable(first.nextCursor())
 - [仓储设计原则](./repository-design.md)：写模型仓储定位与落地
 - [应用服务协作](./application-collaboration.md)：`ReadService` 与 `WriteService` 的形态差异
 - [Elasticsearch 配置设计原则](./elasticsearch-config.md)：`ElasticsearchClient` 三层客户端构建与投影物化配套
-- [事件建模指南](./event-modeling.md)：事件只携带聚合标识的建模规范
+- [事件建模指南](./event-modeling.md)：业务事件携带判断值与写入回源分级、`buildEvent` 工厂的建模规范（数据同步事件仍只带聚合标识）

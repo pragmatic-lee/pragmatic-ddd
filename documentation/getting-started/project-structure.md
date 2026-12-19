@@ -69,7 +69,7 @@ com/yourcompany/{module}/
 | `projection/` | `{Agg}Projection`（sealed 基类）、具体投影、`I{Agg}{Store}Source`（源端口）、`query/` 条件族 | `IAggregateProjection`、`IProjectionByIdSearcher` / `IOneQuerySearcher` / `IListQuerySearcher` / `IPagedQuerySearcher` | 读模型视图 + 源端口 + 查询条件族。源端口按需 `extends` 查询族，声明「这份副本能被怎么查」；**对账能力由源实现 `IReadModelReplica`，不另下沉领域接口** |
 | `rule/` | `{Agg}EntityRule`、`{Agg}BrokenRuleRegistry` | `EntityRule`、`BrokenRuleRegistry` | 规则表类型（空壳）+ 消息码 |
 | `event/` | `{Agg}{Action}Event` | `IDomainEvent` | 领域业务事实（事件定义） |
-| `dependency/` | `I{External}Dependency` | `@ExternalDependency` | **仅声明**本聚合依赖哪些外部系统（端口/契约），实现在基础设施层 |
+| `dependency/` | `I{External}Dependency` | `@ExternalDependency` | **仅声明**本聚合依赖哪些外部目标（聚合 / 系统 / 中间件的端口契约，不写实现）；实现按目标分：同应用内聚合放 `application/{agg}/dependency/`，跨应用边界放 `infrastructure/dependency/{agg}/`（见[外部依赖声明](../best-practices/dependency-declaration.md) §4.1） |
 | `service/` | `I{Agg}{Ability}` | `@DomainService` | 领域服务接口，四类（见 2.1.3） |
 | `config/` | `{Agg}Configuration` | `AbstractConfiguration` | 语义化配置门面（只读） |
 | `operation/` | `{Agg}OperationRegistry` | `OperationRegistry` | 操作驱动建模时暴露（内部 `static final EntityOperation` 常量，非独立子类） |
@@ -132,7 +132,7 @@ domain/{agg}/
 
 #### 2.1.4 使用前须知（领域层）
 
-> ⚠️ **领域层没有 `acl/` 包**：防腐（ACL）实现统一放在基础设施层 `dependency/`；领域层 `dependency/` 只声明外部依赖端口，不要写实现。
+> ⚠️ **领域层没有 `acl/` 包**：领域层 `dependency/` 只声明外部依赖端口，不写实现。实现按目标分：跨应用边界（外部系统 / 中间件）的防腐（ACL）实现放基础设施层 `infrastructure/dependency/{agg}/`；同应用内其他聚合的桥接实现放应用层 `application/{agg}/dependency/`。
 >
 > ⚠️ **投影要闭合**：子实体/值对象投影必须由聚合根级投影（含 `id` + `version`）包裹；根投影实现 `IAggregateProjection`，子投影不实现。
 >
@@ -342,7 +342,7 @@ public class OrderController {
 
 ### 3.2 防腐层（ACL）怎么放
 
-外部依赖端口**声明**在领域层 `dependency/`（仅 `@ExternalDependency` 接口）；其 ACL 网关**实现**统一在基础设施层 `infrastructure/dependency/{agg}/`（封装远程调用，纯技术通道），被多聚合复用的网关放 `infrastructure/dependency/shared/`。应用层不单列 `dependency/` 包，直接注入基础设施层 ACL 网关使用，网关之间不相互依赖。
+外部依赖端口**声明**在领域层 `dependency/`（仅 `@ExternalDependency` 接口），**实现**按依赖目标分两处：跨应用边界（外部系统 / 中间件）的 ACL 网关放基础设施层 `infrastructure/dependency/{agg}/`（封装远程调用，纯技术通道），被多聚合复用的网关放 `infrastructure/dependency/shared/`；同一应用内另一个聚合的桥接实现放应用层 `application/{agg}/dependency/`（注入对方应用服务完成调用，避免基础设施层反向依赖应用层）。订阅者 / 应用服务按类型注入对应实现，网关之间不相互依赖（见[外部依赖声明落地模式](../best-practices/dependency-declaration.md) §4.1）。
 
 ### 3.3 读写分离路径
 
@@ -369,7 +369,7 @@ public class OrderController {
 5. 写操作必经聚合根（框架 `ICommandExecutor` / `IUnitOfWork` 封装）。
 6. 读操作绕过聚合根，经投影从异构存储查询。
 7. 四类原子领域服务实现统一在 `application/{agg}/service/`，每文件一能力。
-8. 外部依赖端口声明在领域层 `dependency/`，ACL 网关实现统一在基础设施层 `infrastructure/dependency/{agg}/`（多聚合复用的放 `infrastructure/dependency/shared/`）；应用层不单列 `dependency/` 包。
+8. 外部依赖端口声明在领域层 `dependency/`；实现按目标分：跨应用边界的 ACL 网关在基础设施层 `infrastructure/dependency/{agg}/`（多聚合复用的放 `infrastructure/dependency/shared/`），同应用内其他聚合的桥接实现在应用层 `application/{agg}/dependency/`。
 9. `rule/` 只组装规则表，不承载单条校验；`subscriber/` 只登记订阅清单，引用 `service/` 实现，不重复实现。
 10. 聚合间通信优先领域事件，不共享包/实体。
 11. Event Publisher 与对账引擎由框架提供，业务侧不落地 `event/`、`reconciliation/` 包。

@@ -301,7 +301,7 @@ public class OrderPaidSmsNotifyHandle implements IOrderPaidSmsNotifyHandle {
 }
 ```
 
-事件只携带聚合标识，因此 `handleEvent` 内先 `findById` 回源聚合再取权威状态；对外部系统的调用经领域依赖端口（`IDependency` 子接口），其防腐适配器由基础设施层提供。
+事件可携带判断所需的少量值，阈值 / 分支判断直接用事件值、不必回源；写入 / 物化 / 对外展示当前状态时先 `findById` 取权威状态（见 [事件建模指南 §3](../best-practices/event-modeling.md)）。对另一个聚合的写统一经领域依赖端口（`IDependency` 子接口），不直接触碰对方仓储 / 应用服务。实现位置按目标分：外部系统的防腐适配器在基础设施层，同应用内其他聚合的桥接实现在应用层（见 [外部依赖声明 §3.5](./dependency.md)）。
 
 ```java
 @Component
@@ -393,18 +393,20 @@ domain/
         └── IOrderIdGenerator.java                # 能力供给契约
 
 application/
-└── {bounded-context}/
-    ├── command/       # 命令应用服务
-    ├── query/         # 查询应用服务
-    ├── subscriber/    # 事件订阅绑定（{聚合}EventSubscriberRegistry）
+└── {agg}/
+    ├── {Agg}WriteService.java   # 命令应用服务（根层）
+    ├── {Agg}ReadService.java    # 查询应用服务（根层）
+    ├── subscriber/              # 事件订阅绑定（{聚合}EventSubscriberRegistry）
     │   └── OrderEventSubscriberRegistry.java
-    └── service/       # 领域服务实现
+    └── service/                 # 领域服务实现
         ├── OrderPaidSmsNotifyHandle.java
         ├── OrderDataSyncEsProjectionHandle.java
         ├── OrderAmountLimitRule.java
         ├── OrderTotalCalculator.java
         └── OrderIdGenerator.java
 ```
+
+> 应用层目录以聚合为单位（`application/{agg}/`），`{Agg}WriteService` / `{Agg}ReadService` 落根层、`service/` 只放领域服务实现，详见[应用层落地模式 §2.1](../best-practices/application-collaboration.md)。
 
 ## 9. 关键机制与避坑指南
 

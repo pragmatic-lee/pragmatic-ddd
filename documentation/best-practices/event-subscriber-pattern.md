@@ -13,7 +13,7 @@
 | 订阅契约 | 领域层 `domain/{agg}/service/` | 声明"关注哪个事件、要做什么业务动作"，只有接口签名 |
 | 订阅者实现 | 应用层 `application/{agg}/service/` | `handleEvent` 的具体编排，可依赖仓储、外部依赖端口、投影构件 |
 | 订阅注册表 | 应用层 `application/{agg}/subscriber/` | 把「事件类型 + 订阅者别名 + 订阅者实例」绑定到事件总线 |
-| 基础设施 | 基础设施层 | 防腐适配器（`IDependency` 实现）、投影器 / 物化器等被调用的构件 |
+| 基础设施 | 基础设施层 | 跨应用边界依赖的 `IDependency` 实现（防腐适配器）、投影器 / 物化器等被调用的构件；同应用内聚合的 `IDependency` 实现在应用层（见 §2.1 包结构） |
 
 框架侧的端口关系：
 
@@ -54,6 +54,7 @@ domain/order/
     └── IOrderRedisCacheHandle.java
 
 application/order/
+├── dependency/   同应用内其他聚合的 IDependency 实现（UserDependencyAdapter 等，桥接对方应用服务）
 ├── service/      订阅者实现（@Component，接口名去 I）
     ├── OrderPaidSmsNotifyHandle.java
     ├── OrderPaidPointsGrantHandle.java
@@ -62,9 +63,11 @@ application/order/
 └── subscriber/
     └── OrderEventSubscriberRegistry.java       事件类型 → 订阅者绑定
 
-infrastructure/dependency/order/        SmsDependencyAdapter 等（实现领域 IDependency 端口）
+infrastructure/dependency/order/        SmsDependencyAdapter 等（跨应用边界的 IDependency 实现）
 infrastructure/persistent/order/projection/  Projector / Source（读模型型订阅者编排的构件）
 ```
+
+> `IDependency` 实现的落位按依赖目标分：同应用内聚合 → `application/{agg}/dependency/`；跨应用边界（外部系统 / 中间件）→ `infrastructure/dependency/{agg}/`（见 [外部依赖声明落地模式](./dependency-declaration.md) §4.1）。
 
 > ⚠️ **订阅绑定同聚合**：`{聚合}EventSubscriberRegistry` 只登记**本聚合** `domain/{agg}/event/` 下的事件，实现只来自**本聚合** `application/{agg}/service/`；不得把其它聚合的事件或实现登记进本聚合注册表。注册表本身只放绑定行，`IHandle` 实现不放 `subscriber/`。
 >
@@ -100,8 +103,9 @@ public interface IOrderEventProcessor extends IDomainService, IHandle<OrderPaidE
 | --- | --- |
 | 一个明确的业务动作（发通知、发积分、物化副本） | 多个不相关动作塞进同一个 `handleEvent` |
 | 一个事件类型（`IHandle<T>` 的 `T`） | 在 `handleEvent` 内按事件子类型 `instanceof` 分支 |
-| 回源聚合取权威状态（`findById`） | 事件携带业务快照 |
-| 对外部系统的调用经领域依赖端口 `IDependency` | 直接注入第三方 SDK / HTTP 客户端 |
+| 用事件携带的值做判断 / 阈值 / 路由（不必回源） | 用事件值作为写入聚合 / 物化副本的权威状态 |
+| 写入前回源聚合取权威状态（`findById`） | 事件携带整份业务快照 |
+| 对另一个聚合的写经领域依赖端口 `IDependency`（同应用内聚合 / 外部系统均如此） | 直接注入第三方 SDK / HTTP 客户端；直接注入对方仓储或应用服务 |
 | 读模型副本的物化编排 | 投影映射规则、存储客户端（在基础设施层） |
 | 装配期的显式注册绑定 | 自扫描、自注册 |
 
@@ -109,7 +113,7 @@ public interface IOrderEventProcessor extends IDomainService, IHandle<OrderPaidE
 
 按「事件 → 领域契约 → 应用层实现 → 注册表绑定」的顺序落地。
 
-### 4.1 领域事件：只带聚合标识 + 静态工厂
+### 4.1 领域事件：带聚合标识 + 判断所需的值 + 静态工厂
 
 ```java
 // domain/order/event/OrderDataSyncEvent.java —— 数据同步事件，只带聚合标识 + 同步动作
@@ -158,7 +162,7 @@ public class OrderPaidEvent extends BaseDomainEvent {
 
 编写规则：
 
-- **只携带聚合标识**，可带少量路由 / 上下文 ID（支付时刻、金额），**不携带业务快照**。
+- **携带聚合标识 + 订阅方判断所需的值**（如支付时刻、金额、状态），订阅方可直接用这些值做阈值 / 分支判断、**不必为此回源**；但**不携带整份业务快照**，写入聚合 / 物化副本的数据仍须回源取最新值（见 [事件建模指南 §3](./event-modeling.md)）。
 - 提供 **静态工厂**（业务事件 `buildEvent(聚合根)`、同步事件 `upsert(聚合)` / `purge(聚合)`），把「聚合 → 事件」的取值收口在事件类内部。
 - 构造为 `protected` / 无参构造为 `protected`：`@NoArgsConstructor(access = PROTECTED)` 是给反序列化留的入口，业务代码一律走静态工厂。
 - `operationCode` / `version` 由框架在 `collectEvent` 时回填，子类不赋值。
@@ -283,8 +287,8 @@ public class OrderPaidPointsGrantHandle implements IOrderPaidPointsGrantHandle {
 
 编写规则：
 
-- **对外部系统的调用一律经领域依赖端口**（`IDependency` 子接口 + `@ExternalDependency`），实现放基础设施层的防腐适配器（如 `SmsDependencyAdapter`）。订阅者里不出现 HTTP 客户端、第三方 SDK。
-- **先 `findById` 回源聚合**再取业务数据：事件不带快照，聚合根是权威状态来源。
+- **对另一个聚合的写一律经领域依赖端口**（`IDependency` 子接口 + `@ExternalDependency`），订阅者只注入端口，不直接触碰对方仓储 / 应用服务，也不出现 HTTP 客户端、第三方 SDK。实现位置按目标分：外部系统放基础设施层防腐适配器（如 `SmsDependencyAdapter`）；同应用内其他聚合放应用层，由应用层桥接对方应用服务（见 [外部依赖声明落地模式](./dependency-declaration.md) §4.1）。
+- **判断用事件值、写入才回源**：阈值 / 分支判断直接用事件携带的值（如积分点数用 `event.getAmount()`），不必回源；凡要写入聚合 / 物化副本 / 对外展示为当前状态的数据，先 `findById` 取权威状态。
 - **每一步空值 / 非法值短路 `return`**：聚合不存在、手机号为空、积分为 0 直接结束，不抛业务异常打断事件分发。
 - **外部副作用带幂等键**：MQ 重投会重复触发，发积分这类动作把聚合标识作为 `bizId` 传给下游。
 
@@ -431,9 +435,14 @@ evtManager.registerFanoutRoot(OrderPaidEvent.class);
 >
 > 判定方法：在注册表里数一遍 `registerSubscriber` 的条数，与订阅者实现类的数量比对。
 
-### 5.2 事件只带标识，处理时回源聚合
+### 5.2 判断用事件值，写入回源聚合
 
-> ⚠️ **重要约束**：`handleEvent` 内必须 `findById` 重新加载聚合，不能依赖事件载荷做业务判断。事件从产生到被处理可能跨越任意时长（MQ 积压、延迟投递、消费重试），载荷里的快照会过期；聚合根是唯一权威状态来源。
+**按用途分级**，不是一律回源：
+
+- **判断 / 阈值 / 路由**：直接用事件携带的值（如 `amount`、`status`），无需 `findById`。事件值表达"发生当时的事实"，MQ 延迟顶多导致少判 / 多判一次，配合幂等即可。
+- **写入 / 物化 / 对外展示当前状态**：必须 `findById` 取聚合根最新值。事件从产生到处理可能跨越任意时长（MQ 积压、延迟投递、消费重试），用当时的值覆盖当前状态才是要防的。
+
+> ⚠️ **重要约束**：禁止把事件载荷当作权威状态直接写入。事件可携带判断所需的少量状态 / 属性值，但不可携带整份业务快照。
 
 ### 5.3 事件类名即路由 key
 
@@ -499,7 +508,7 @@ evtManager.registerFanoutRoot(OrderPaidEvent.class);
 | 反模式 | 问题 | 正确做法 |
 | --- | --- | --- |
 | 以为 `@Component` 会被自动扫描注册 | 事件发布后 `handleEvent` 从不触发，无日志无异常 | 在 `{聚合}EventSubscriberRegistry` 里显式 `registerSubscriber` |
-| 事件携带整份业务快照 | 延迟处理后用旧数据覆盖新副本 / 旧状态发通知 | 事件只带聚合标识，处理时 `findById` 回源 |
+| 事件携带整份业务快照 | 延迟处理后用旧数据覆盖新副本 / 旧状态发通知 | 只带判断所需的少量值；写入 / 物化前 `findById` 回源取最新值 |
 | 一个契约/实现内 `instanceof` 分支处理多个事件 | 契约失去单一意图，分类判定失效 | 一个契约一个事件类型，多事件就多个契约 |
 | 一个订阅者里塞多个不相关动作 | 任一动作失败拖垮其余；无法单独启停 | 按业务意图拆分，用别名独立注册、独立开关 |
 | 订阅者里直接注入第三方 SDK / HTTP 客户端 | 领域意图与技术件耦合，无法替换实现、无法单测 | 抽 `IDependency` 领域端口，适配器放基础设施层 |
@@ -522,7 +531,7 @@ evtManager.registerFanoutRoot(OrderPaidEvent.class);
 
 ## 7. 下一步
 
-- [事件建模指南](./event-modeling.md)：事件只带聚合标识、`buildEvent` 工厂、即时/延迟事件
+- [事件建模指南](./event-modeling.md)：事件携带标识与判断值、判断直接用与写入回源分级、`buildEvent` 工厂、即时/延迟事件
 - [领域服务落地模式](./domain-service.md)：四类契约的分类判定与通用落地步骤
 - [投影读模型代码落地指南](./projection-design.md)：读模型型订阅者的 Projector / 源（Source）/ 对账
 - [事件管理器装配与选择](./event-manager-config.md)：`IEventManager` 二选一装配与本地线程池实现

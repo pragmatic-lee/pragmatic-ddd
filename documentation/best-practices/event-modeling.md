@@ -10,7 +10,7 @@
 
 - **不可变**：事件一旦产生，其内容不可修改
 - **过去式**：描述"已发生"的事情
-- **轻量**：只携带聚合标识与少量路由 ID，不携带业务快照；权威数据由订阅者反查聚合根获取
+- **轻量**：携带聚合标识与订阅方判断所需的少量状态 / 属性值；权威数据由订阅方在写入时反查聚合根获取
 
 ## 2. 事件命名规范
 
@@ -30,33 +30,39 @@ CancelOrderEvent           // 语义不清
 
 ## 3. 事件携带的数据
 
-事件只携带**聚合标识与少量路由 / 上下文 ID**，不携带业务快照。事件表达的是「已发生且不可变」的领域事实，它只需回答两个问题：**发生了什么、作用于哪个聚合**。事件发生时的业务状态会继续演进，权威数据始终以聚合根为准。
+事件携带**聚合标识**，并可携带订阅方判断所需的**少量状态 / 属性值**（如支付金额、支付时刻、订单状态）。事件表达「已发生且不可变」的领域事实，回答两个问题：**发生了什么、作用于哪个聚合**。
 
-**订阅者处理时应反查聚合根**：通过事件携带的聚合 ID 调仓储 `findById` 取当前权威状态，再基于最新状态做后续处理。
+**带值是为了简化判断，不是提供权威状态**。事件里的值是**事件发生当时**的事实，用途分两类：
+
+| 用途 | 能否直接用事件值 | 说明 |
+| --- | --- | --- |
+| 阈值 / 路由 / 分支判断（如按金额决定积分点数、按状态过滤是否处理） | **可以，不必回源** | 判断依据是"当时的事实"，MQ 延迟顶多导致少判 / 多判一次，配合幂等即可 |
+| 写入聚合 / 物化副本 / 对外作为"当前状态"展示 | **必须回源 `findById`** | 事件处理可能隔很久（积压、重试），旧值覆盖新状态才是要防的 |
 
 ```java
-// ✅ 推荐：事件只携带聚合标识与少量路由 ID
+// ✅ 推荐：事件带判断所需的值 + 聚合标识
 @Getter
 @Setter(AccessLevel.PROTECTED)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class OrderCreatedEvent extends BaseDomainEvent {
-    private Long customerId;
+public class OrderPaidEvent extends BaseDomainEvent {
+    private BigDecimal amount;        // 订阅方据此算积分点数，无需回源
 
-    public OrderCreatedEvent(String entityId) {
+    public OrderPaidEvent(String entityId) {
         super(entityId);
     }
 
-    public static OrderCreatedEvent buildEvent(Order order) {
-        OrderCreatedEvent event = new OrderCreatedEvent(order.getEntityId().toString());
-        event.setCustomerId(order.getCustomer().getCustomerId());
+    public static OrderPaidEvent buildEvent(Order order) {
+        OrderPaidEvent event = new OrderPaidEvent(order.getEntityId().toString());
+        event.setAmount(order.getTotalAmount().getAmount());
         return event;
     }
 }
 
-// ✅ 订阅者处理时反查聚合根，取权威状态
-public void handle(OrderCreatedEvent event) {
+// ✅ 判断用事件值（不回源）；写入前才回源取权威状态
+public void handle(OrderPaidEvent event) {
+    int points = event.getAmount().intValue();      // 判断 / 计算直接用事件值
     Order order = orderRepository.findById(Long.valueOf(event.getEntityId())).orElseThrow();
-    // 基于 order 最新状态做后续处理
+    // 基于 order 最新状态做写入 / 回写
 }
 ```
 
@@ -70,8 +76,8 @@ public class OrderCancelledEvent extends BaseDomainEvent {
 }
 ```
 
-::: tip 可以带少量路由 ID，但不要带快照
-事件可以携带少量**路由 / 上下文 ID**（如 `customerId`、`orderId`），用于订阅者定位聚合、路由到正确的处理分支；但**不要携带整份业务快照**——快照会过期、会随业务字段增长而膨胀，权威数据始终以聚合根为准。
+::: tip 带值用于判断，写入必须回源
+事件可携带订阅方判断所需的少量状态 / 属性值（如 `amount`、`status`），让订阅逻辑不必每次回源；但**不要携带整份业务快照**（会过期、随业务字段增长而膨胀）。凡是要写入聚合 / 物化副本 / 对外展示为当前状态的数据，一律 `findById` 取聚合根最新值。
 :::
 
 ## 4. 事件的构造方式：buildEvent 静态工厂
@@ -113,7 +119,7 @@ public class OrderPaidEvent extends BaseDomainEvent {
 **要点**：
 
 - 工厂入参是聚合对象（业务方法里传 `this`），`buildEvent` 内先 `new Event(entityId)`、再 `set` 必要字段，避免在业务方法里拼零散参数。
-- 事件字段只承载「定位聚合 + 少量路由 ID」，不携带业务快照（见 §3）。
+- 事件字段承载「定位聚合 + 判断所需的状态 / 属性值」，不携带整份业务快照；写入用数据仍由订阅方回源取（见 §3）。
 
 **例外：异构数据同步事件的工厂**
 

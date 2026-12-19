@@ -328,6 +328,8 @@ public Supplier<IUnitOfWork> outboxUnitOfWorkFactory(IOutboxStore outboxStore,
 
 #### 4.9.3 写法示例（多聚合根 + try-with-resources）
 
+**编排约定**：多聚合根用例由**本应用服务**统一编排——在该服务中直接注入各聚合的 Factory / Updater / Resolver / 仓储 / 规则容器，在方法内完成「造新聚合 → 改存量聚合 → 统一提交」。**不得改调另一个聚合的应用服务方法来完成其中一半操作**：对方服务内部走自己的 `execute()`（自带 save + commit），会把事务切碎，使工作单元的统一提交与整体回滚失效，也把编排权分散到两个服务里。事件订阅场景经 `IDependency` 端口（同应用内聚合由应用层桥接实现）属于**最终一致**的另一条路径（见 [核心：领域事件 §4](../core/domain-events.md)），与本节的强一致工作单元不可混用。"本服务直注组件"与"走 `IDependency`"不是矛盾，判别主线见 [外部依赖声明 §4.1](./dependency-declaration.md)（**本用例中对方聚合是否被写**：写且同事务 → 工作单元直注；只读 → 走端口）。
+
 以下为「支付订单 + 扣减库存」两个聚合根同一事务落地的**示意写法**（演示 API 用法，非项目既有用例）。`IUnitOfWork` 实现 `AutoCloseable`，未提交时 `close()` 自动清空各条目暂存事件（`AbstractUnitOfWork.java:151`、`:159`），因此**一律用 try-with-resources**，防止跨请求事件串味：
 
 ```java
@@ -345,6 +347,31 @@ public void payWithDeduction(Long orderId, Long inventoryId, PayOrderInput input
     }                  // 未提交时 close() 自动 clearWorkUnitState，清事件并复位删除标记，防事件泄漏
 }
 ```
+
+**新增 + 变更混合**：工作单元的条目既可以是新建聚合，也可以是存量聚合的变更，由同一服务统一编排。新增场景在 `register` **之前**用 Factory 建好聚合根（领域逻辑已在 Factory 内完成），对应的 `Consumer<T>` 传**空 lambda**；变更场景加载存量聚合后在 `Consumer` 里调 Updater。Resolver 是 Factory / Updater 内部复用的属性计算适配，不直接进 `register` 四元组：
+
+```java
+/** 下单并扣减库存：订单新增（Factory 构建）、库存变更（Updater 修改），同事务统一提交。 */
+public void placeWithDeduction(CreateOrderInput orderInput,
+                               DeductInventoryInput deductInput,
+                               Long inventoryId) {
+    Order order = orderFactory.create(orderInput);             // 新增：Factory 内已完成领域逻辑（先算后赋）
+    Inventory inventory = inventoryRepository.findById(inventoryId);
+    if (inventory == null) {
+        return;
+    }
+    try (IUnitOfWork uow = beginUnitOfWork()) {
+        uow.register(order, orderRule, orderRepository, t -> {})            // 新增条目：Consumer 为空
+           .register(inventory, inventoryRule, inventoryRepository,
+                     t -> inventoryDeductUpdater.apply(t, deductInput))     // 变更条目：阶段一调 Updater
+           .commit();
+    }
+}
+```
+
+> ⚠️ **新增条目为什么传空 `Consumer`**：`EntityFactory.create` 内已完成领域动作（含 Resolver 派生属性计算与充血方法调用），工作单元对该条目只负责校验 → 落库 → 发事件，领域逻辑无需重复执行。同样的写法见 §4.10.3 可补偿用例 `compensableExecutor.execute(order, orderRule, orderRepository, t -> {})`。
+
+> **Resolver 的复用边界**：同一字段若在多个业务场景（创建 / 修改 / 不同 Command DTO）都要计算，用 `EntityPropertyResolvers` 把同一个 `IEntityPropertyCalculator` 适配到各场景的 Command DTO，**一处定义多处复用**（见 [核心：应用服务 §2.4](../core/application-service.md)）。Resolver 由 Factory / Updater 内部调用，不直接作为工作单元条目。
 
 要点：
 
@@ -520,6 +547,7 @@ public ResponseEntity<ErrorResponse> handleBrokenRule(BrokenRuleException e) {
 | 每个方法 new 一个执行器 / 事件管理器 | 资源浪费、语义漂移 | 构造器注入一次，复用 `AbstractApplicationService` |
 | WriteService 直接操作仓储细节 / 批量 SQL | 仓储职责泄漏 | 复杂查询交查询侧，写仓储只收聚合根 |
 | 多聚合根场景仍逐个 `execute()` 提交 | 多个聚合根不在同一事务，部分成功部分失败无法整体回滚 | 用 `beginUnitOfWork()` 注册多条目统一 `commit`（见 §4.9） |
+| 工作单元内的一半操作改调另一个聚合的 WriteService | 对方服务内部自带 save + commit，切碎事务边界；编排权分散到两个服务 | 本服务直接注入各聚合的 Factory / Updater / Resolver / 仓储 / 规则，统一编排并提交（见 §4.9.3） |
 | 把 `UnitOfWork` 当单例 Bean 直接注入 | 有状态、单次消费的工作单元跨请求复用，事件 / 状态串味 | 注入 `Supplier<IUnitOfWork>` 工厂，用 `beginUnitOfWork()` 取新实例 |
 | 工作单元不用 try-with-resources | 未提交时暂存事件未清理，内存泄漏 / 跨请求误发 | 一律 `try (IUnitOfWork uow = beginUnitOfWork())` |
 | 执行器与工作单元语义混用 | 同一服务内两套一致性语义，Outbox 行与事件不同步 | 成对匹配：`CommandExecutor`+`UnitOfWork`、`OutboxCommandExecutor`+`OutboxUnitOfWork` |

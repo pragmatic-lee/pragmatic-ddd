@@ -88,7 +88,7 @@ public void payment() {
 | 只声明事实 | 业务方法三步式，不内联校验/发布 | 校验逻辑与框架双重校验机制冲突 |
 | 因果自动归属 | 先 `recordOperation` 后 `collectEvent` | 抛 `OperationException` |
 | 构造期事实未定 | ID 后生成时用延迟事件 `collectEvent(Supplier)` | 事件定格到错误的 `entityId` |
-| 声明与实现分离 | 领域层 `dependency/` 只声明接口，ACL 实现在基础设施层 | 领域层被技术实现污染 |
+| 声明与实现分离 | 领域层 `dependency/` 只声明接口；实现按目标分：跨应用边界在基础设施层（ACL），同应用内聚合在应用层 | 领域层被技术实现污染 |
 | 事件会累积 | 应用层发布后调用 `clearWorkUnitState()` | 同一事件被重复发布 |
 | 反射扫描注册 | 注册表子类必须为 `public` | 包级私有导致消息码 / 操作码未注册 |
 
