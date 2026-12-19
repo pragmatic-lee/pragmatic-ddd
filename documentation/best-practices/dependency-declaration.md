@@ -16,6 +16,8 @@
 
 > 声明即血缘：即便运行期不强制校验，声明仍是架构可视化 / 依赖分析的唯一来源，遵循「先定义后实现」——即使目标聚合 / 系统尚未就绪，也先声明端口，适配器打桩。
 
+> 实现落位分两种情况：跨应用边界的依赖放基础设施层（ACL），同一应用内的另一个聚合放应用层，详见 §4.1。不要因为 ACL 在基础设施层，就认为所有 `IDependency` 实现都放基础设施层。
+
 ## 2. 命名与包结构
 
 ### 2.1 包结构
@@ -25,8 +27,13 @@ domain/order/
 └── dependency/   外部依赖端口声明（IUserDependency 等，继承 IDependency 并标 @ExternalDependency）
 
 infrastructure/order/
-└── dependency/   防腐适配器实现（UserGatewayAdapter 等，@Component 实现领域端口）
+└── dependency/   跨应用边界依赖的实现（UserGatewayAdapter 等，@Component 实现领域端口）
+
+application/order/
+└── dependency/   同应用内其他聚合依赖的实现（UserDependencyAdapter 等，@Component 实现领域端口）
 ```
+
+> 实现放哪一层见 §4.1 的决策表：跨应用边界放基础设施层，同应用内聚合放应用层。
 
 ### 2.2 命名规范
 
@@ -35,7 +42,8 @@ infrastructure/order/
 | 依赖声明接口 | `I{目标}Dependency`（继承 `IDependency`，标 `@ExternalDependency`） | `IUserDependency` |
 | 外部系统依赖接口 | `I{目标系统}ClientDependency`（`type = EXTERNAL_SYSTEM`） | `IPaymentGatewayDependency` |
 | `targetName` | 小写下划线 / 连字符，全局唯一，与适配器指向的外部目标一致 | `user`、`payment-gateway` |
-| 防腐适配器实现类 | `{目标}GatewayAdapter` / `{目标}ClientAdapter`（`@Component`，基础设施层） | `UserGatewayAdapter` |
+| 跨应用边界依赖的实现类 | `{目标}GatewayAdapter` / `{目标}ClientAdapter`（`@Component`，基础设施层） | `UserGatewayAdapter` |
+| 同应用内聚合依赖的实现类 | `{目标}DependencyAdapter`（`@Component`，应用层，桥接另一聚合的应用服务） | `UserDependencyAdapter` |
 
 > 接口名必须体现业务意图；接口名以 `I` 开头，供架构扫描统一识别。
 
@@ -55,7 +63,33 @@ infrastructure/order/
 
 以下以 `Order` 聚合为例演示**示例写法**。落地时请把 `Order` / `User` / `PointsService` 等替换为你自己的聚合名与外部目标——命名规范（§2.2）与反模式（§6）均为聚合无关规则，可原样套用。
 
-### 4.1 领域层声明端口
+### 4.1 实现落位决策：写什么、放在哪
+
+`IDependency` 接口只负责**声明"依赖外部的什么能力 / 数据"**（契约），真正的实现不放在领域层。写实现类时遵守两条：**内容要薄**、**位置按依赖目标选**。
+
+**内容边界：只做简单封装与转发**
+
+实现类里只把请求转给真正的目标方，**不含业务计算、不含领域规则判断、不做复杂编排**。业务逻辑属于调用方（应用层服务 / 聚合充血方法）或 ACL 的响应转换环节，不塞进依赖实现里。
+
+**落位决策：按"够到依赖目标的方式"选层**
+
+| 依赖目标 | 实现位置 | 原因 |
+| --- | --- | --- |
+| 跨出本应用边界、需借助外部技术设施：外部系统 / 第三方开放 API、微服务间远程 API、中间件能力（发 MQ 消息、安排定时任务、缓存 / 搜索 / 对象存储等） | 基础设施层 | 只需依赖领域层声明的 `IDependency` 契约即可达成，符合依赖倒置，包依赖方向从外向内 |
+| 同一应用内的另一个聚合 | 应用层 | 聚合能力通常经应用服务暴露；放基础设施层会迫使基础设施层反向依赖应用层、打破包依赖结构。应用层天然承担跨聚合编排，由它桥接转发，依赖方向才合理 |
+
+> ⚠️ **情况二不放基础设施层的原因**：放基础设施层意味着基础设施层反过来依赖应用层，整个应用的包依赖关系发生变化，结构被破坏。放应用层则把这种跨聚合转发收拢在本就承担编排职责的层里，聚合边界与依赖方向都保持合理。
+
+**不属于 `IDependency`：已有专门概念承载的依赖**
+
+| 依赖 | 承载概念 | 说明 |
+| --- | --- | --- |
+| 写数据库 / 读写自身存储 | 仓储（Repository） | 有独立的端口与实现约定，不走 `IDependency` |
+| 数据异构到 ES | 投影 / 投影器（Projection / Projector） | 属于读模型同步链路，不走 `IDependency` |
+
+> 这两类已有专门抽象和职责边界，再塞进 `IDependency` 会造成概念重叠、职责混淆、依赖可视化语义失真。
+
+### 4.2 领域层声明端口
 
 在 `domain/order/dependency/` 下定义接口，继承 `IDependency` 并标注 `@ExternalDependency`。`targetName` 必填且全局唯一；`type` 默认 `AGGREGATE`，跨系统边界显式声明 `EXTERNAL_SYSTEM`：
 
@@ -77,9 +111,9 @@ public interface IUserDependency extends IDependency {
 }
 ```
 
-### 4.2 防腐适配器实现（基础设施层）
+### 4.3 跨应用边界依赖的实现（基础设施层）
 
-在 `infrastructure/dependency/order/` 用 `@Component` 实现领域端口，封装「怎么调用外部」。目标未就绪时先打桩，运行期不强制校验：
+适用于**跨出本应用边界的依赖**（情况一，见 §4.1）。下例假设用户能力由另一系统 / 微服务提供；若用户聚合与本聚合同处一个应用，实现应放应用层（见 §4.1）。在 `infrastructure/dependency/order/` 用 `@Component` 实现领域端口，封装「怎么调用外部」。目标未就绪时先打桩，运行期不强制校验：
 
 ```java
 package io.pragmatic.ddd.example.order.infrastructure.dependency.order;
@@ -104,7 +138,7 @@ public class UserGatewayAdapter implements IUserDependency {
 }
 ```
 
-### 4.3 应用层消费端口
+### 4.4 应用层消费端口
 
 应用层服务构造注入端口，**领域模型不感知远程调用**。下例用用户等级计算折扣：
 
@@ -130,7 +164,7 @@ public class OrderTotalAmountCalculator implements IOrderTotalAmountCalculator {
 }
 ```
 
-### 4.4 外部系统写依赖 + 幂等
+### 4.5 外部系统写依赖 + 幂等
 
 对**写外部**（如发放积分），声明端口后，适配器继承 `AbstractIdempotentWriteGateway`，以业务幂等键（`bizId`）保证重复事件不重复发放：
 
@@ -181,7 +215,7 @@ public class UserPointsDependencyAdapter
 >
 > 单值标识符直接用 `String` / 基本类型承载即可，无需包装为值对象；仅当外部产物是复合结构（多字段组合）时才用值对象表达。
 
-### 4.5 装配
+### 4.6 装配
 
 端口与适配器均交由 Spring 管理：适配器 `@Component` 后即可被应用层按类型注入，无需额外 `@Bean`；`@ExternalDependency` 仅作元数据，不参与运行期装配。
 
@@ -191,6 +225,8 @@ public class UserPointsDependencyAdapter
 - **运行期不强制校验**：声明未实现 / 不可用也不会报错，不能当作「可用性保证」；端口注入缺失由容器负责（见 [core/dependency.md §3.3](../core/dependency.md)）。
 - **仅标记「依赖了什么」**：远程调用、协议转换、异常分类归 ACL，禁止塞进依赖接口（见 [core/dependency.md §3.3](../core/dependency.md)）。
 - **接口以 `I` 开头、继承 `IDependency`**：供架构扫描统一识别。
+- **实现内容只做封装转发**：实现类不含业务计算、领域规则与复杂编排，业务逻辑归调用方或 ACL 转换环节（见 §4.1）。
+- **实现位置按依赖目标选**：跨应用边界 → 基础设施层，同应用内聚合 → 应用层；写库归仓储、ES 异构归投影，不走 `IDependency`（见 §4.1）。
 - **`type` 默认 `AGGREGATE`**：跨系统边界显式声明 `EXTERNAL_SYSTEM`（见 [core/dependency.md §2.3](../core/dependency.md)）。
 - **端口消费在应用层**：端口由应用层服务 / 事件订阅者构造注入消费；外部调用经事件订阅者 / 应用服务触发（见 [事件订阅领域服务落地模式](./event-subscriber-pattern.md)），**不进本聚合数据库事务**，避免外部不可用导致本地事务回滚风暴。
 - **外部派生值可入领域**：被禁止进入领域模型的是**外部契约对象**（对方 `Response` / DTO），不是数据本身。外部返回值经 ACL 转换为领域值后，可作为聚合字段随本聚合事务落库（见 [core/dependency.md §3.4](../core/dependency.md)）。
@@ -209,6 +245,9 @@ public class UserPointsDependencyAdapter
 | 只写 ACL 适配器不声明 | 失去架构血缘与依赖分析 | 先定义 `I{目标}Dependency` 端口，再实现适配器 |
 | 一个接口塞多个目标 / 多个外部系统 | 血缘无法细分、难以替换 | 一目标一端口（一接口一职责） |
 | 写外部不幂等 | 重复事件导致积分重复发放等 | 继承 `AbstractIdempotentWriteGateway`，以 `bizId` 先查后写 |
+| 把业务计算 / 领域规则写进依赖实现 | 实现变厚、职责混淆，难以替换与测试 | 实现只做封装转发，业务逻辑归调用方或 ACL 转换环节（见 §4.1） |
+| 把同应用内聚合依赖的实现放基础设施层 | 基础设施层反向依赖应用层，包依赖结构被破坏 | 放应用层，由应用层桥接转发（见 §4.1） |
+| 用 `IDependency` 表达写库 / ES 异构 | 与仓储 / 投影概念重叠，语义失真 | 写库用仓储，ES 异构用投影（见 §4.1） |
 
 ## 7. 下一步
 
