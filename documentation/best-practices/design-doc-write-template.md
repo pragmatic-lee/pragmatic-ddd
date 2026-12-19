@@ -411,7 +411,7 @@
 | --- | --- |
 | 聚合根 | `@Getter` + `@Setter(AccessLevel.PROTECTED)` + `@NoArgsConstructor(access = AccessLevel.PROTECTED)` |
 | 值对象 | 同上 + `extends ValueObject` + `equalityComponents()` |
-| 枚举 | `implements IEnumValue<Integer, 自身>` + `getValue()` / `getName()` / `of(Integer)` |
+| 枚举 | `implements IEnumValue<T, 自身>`（`T` 按 [枚举选型判据](./enum-value.md) §3.1 取 `Integer` 或 `String`）+ `getValue()` / `getName()` / `of(T)` |
 | 注册表 | `public class` + `private` 构造 + `public static final INSTANCE` |
 | 事件 | `@Getter` + `@Setter(PROTECTED)` + `@NoArgsConstructor(PROTECTED)` + `buildEvent` |
 | 充血方法 | 字段赋值 → `markModified`/`markCreated` → `recordOperation` → `collectEvent` |
@@ -517,7 +517,7 @@
 | 用途 | |
 | 生命周期 | 一次性文档，代码落地后冻结 |
 | 冻结后的事实来源 | 代码 |
-| 落地前必做 | §10.4 回填；§10.6 实施备注；§5.3 三条核对 |
+| 落地前必做 | §10.4 回填；§10.6 实施备注；`design-doc-template` §5.3 三条核对 |
 
 ### 1.2 聚合职责
 ### 1.3 与语义文档的推导关系
@@ -597,7 +597,7 @@
 ### 10.3 业务待确认
 ### 10.4 框架签名
 ### 10.5 设计风险
-### 10.6 实施回填
+### 10.6 实施备注
 
 ## 11. 附录
 ### 11.1 参考资料
@@ -689,7 +689,7 @@ public class {Agg}Rule extends EntityRule<{Agg}> {
 
     public {Agg}Rule({Deps}) {
         super();
-        this.registerRules();
+        this.init();                       // 首次注册（框架 reset() 时也会调 init() 重建）
     }
 
     @Override
@@ -705,7 +705,8 @@ public class {Agg}Rule extends EntityRule<{Agg}> {
         return this.{agg}Repository.findById(currentModel.getEntityId());
     }
 
-    private void registerRules() {
+    @Override
+    public void init() {                   // 框架钩子，必须 public
         // 组 A：总是校验
         this.addRule(EntityRule.of(model -> RuleCheckResult.of(this.{aRule}(model))),
                 {Agg}RuleRegistry.{AGG}_{RULE_A});
@@ -775,7 +776,7 @@ public class {Agg}DataSyncEvent extends BaseDataSyncEvent {
 protected void doUpdate({Agg} aggregate) {
     // 1. 子表差量：先删后插
     // 2. 主表 CAS 更新
-    int affected = this.{agg}Mapper.update(aggregate);
+    int affected = sqlSessionTemplate.update("{Agg}Mapper.update", aggregate);
     if (affected == 0) {
         throw new OptimisticLockingFailureException(
                 "{Agg}并发更新冲突: " + aggregate.getEntityId());

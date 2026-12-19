@@ -327,6 +327,6 @@ PragmaticException（框架统一异常基类，可 catch 兜底）
 
 **下一步阅读**
 
-- [领域服务](./domain-service.md)：编排跨聚合的领域逻辑
+- [领域服务](./domain-service.md)：领域层声明、应用层实现的四类契约（事件订阅 / 规则 / 属性计算 / 能力供给）
 - [仓储总览](./repository.md)：聚合持久化
 - [领域事件](./domain-events.md)：跨上下文最终一致

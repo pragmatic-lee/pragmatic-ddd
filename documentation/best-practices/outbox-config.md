@@ -72,10 +72,10 @@ public TransactionOperations transactionOperations(PlatformTransactionManager tr
 
 ### 3.2 IEventSerializer
 
-> ⚠️ **重要约束**：序列化器必须使用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer`，不要自行 new 一个 `Fastjson2EventSerializer`。
-> 技术原因：`OutboxRelay` 的反序列化重发路径与 `IEventManager`（即 `RocketMqEventManager`）共用同一个 `IEventSerializer` 端口；若 Outbox 与 RocketMQ 各用一套实现，事件格式不一致会导致 Relay 重发时 `deserialize` 失败或字段错位。pragmatic-ddd-rocketmq 已提供该实现，直接复用。
+> ⚠️ **重要约束**：序列化器必须与所选事件总线**共用同一 `IEventSerializer` 实现**（不自行 new 另一套）：RocketMQ 场景用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer`；Kafka 场景用 `io.pragmatic.ddd.kafka.KafkaEventSerializer`（不可跨模块混用）。
+> 技术原因：`OutboxRelay` 的反序列化重发路径与 `IEventManager` 共用同一个 `IEventSerializer` 端口；若 Outbox 与事件总线各用一套实现，事件格式不一致会导致 Relay 重发时 `deserialize` 失败或字段错位。
 
-> 引入位置：`import io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer;`
+> 引入位置（RocketMQ）：`import io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer;`（Kafka 换 `io.pragmatic.ddd.kafka.KafkaEventSerializer`）
 
 ```java
 @Bean
@@ -108,7 +108,7 @@ public EagerOutboxPublisher eagerOutboxPublisher(IOutboxStore outboxStore, IEven
 }
 ```
 
-> ⚠️ **重要约束**：`pool` 必须是有界线程池（`newFixedThreadPool` / `newCachedThreadPool` 也可，但需设置上限）。
+> ⚠️ **重要约束**：`pool` 必须是有界线程池（如 `Executors.newFixedThreadPool(n)`，或带固定大小与有界队列的 `ThreadPoolExecutor`；不要用无界的 `newCachedThreadPool()`）。
 > 技术原因：eager 路径在事务提交后异步发送，若用无界队列且事件洪峰，线程无限增长会拖垮 JVM；有界池让溢出任务保持 PENDING，转由 `OutboxRelay` 兜底。
 
 ### 3.5 OutboxRelay（应用就绪后再 start）

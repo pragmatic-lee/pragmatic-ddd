@@ -194,7 +194,7 @@ PostgreSQL 版路径为同目录 `*-postgres.sql`，类型映射与建表约束�
 
 ## 4. SqlSessionTemplate
 
-`SqlSessionTemplate` 是 Spring 托管的**线程安全** SqlSession，绑定上述工厂，供仓储实现（`doInsert` / `doUpdate` / `doRemove`）直接操作 MyBatis，并**自动参与到 Spring 声明式事务**中。
+`SqlSessionTemplate` 是 Spring 托管的**线程安全** SqlSession，绑定上述工厂，供仓储实现（`doInsert` / `doUpdate` / `doRemove`）直接操作 MyBatis，并**自动加入执行器经 `TransactionOperations` 开启的当前事务**中（事务由应用层执行器编程式管理，不用 `@Transactional` 注解）。
 
 ```java
 @Bean

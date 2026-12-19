@@ -119,19 +119,19 @@ currency     CHAR(3)        NOT NULL COMMENT '币种'
 5. **生成列只能做单行内、确定性的推导**（见 §3.5 能力缺口）。
 
 ```sql
--- MySQL 8：JSON_EXTRACT 是确定性的，STORED 可建索引
+-- MySQL 8：JSON_EXTRACT 是确定性的，STORED 可建索引（B 型值对象 customer 的字段提取）
 ALTER TABLE t_order
-    ADD COLUMN search_amount DECIMAL(18, 2)
-        GENERATED ALWAYS AS (CAST(JSON_UNQUOTE(JSON_EXTRACT(actual_amount, '$.amount')) AS DECIMAL(18, 2))) STORED,
-    ADD KEY idx_order_search_amount (search_amount);
+    ADD COLUMN search_customer_id BIGINT
+        GENERATED ALWAYS AS (CAST(JSON_UNQUOTE(JSON_EXTRACT(customer, '$.customerId')) AS UNSIGNED)) STORED,
+    ADD KEY idx_order_search_customer (search_customer_id);
 ```
 
 ```sql
 -- PostgreSQL：必须是 immutable 函数；json_extract_path_text 是 stable，不能用于生成列
 ALTER TABLE t_order
-    ADD COLUMN search_amount NUMERIC(18, 2)
-        GENERATED ALWAYS AS (((actual_amount ->> 'amount')::numeric)) STORED;
-CREATE INDEX idx_order_search_amount ON t_order (search_amount);
+    ADD COLUMN search_customer_id BIGINT
+        GENERATED ALWAYS AS (((customer ->> 'customerId')::bigint)) STORED;
+CREATE INDEX idx_order_search_customer ON t_order (search_customer_id);
 ```
 
 **STORED 还是 VIRTUAL**：需要等值 / 范围过滤默认 `STORED`（可建索引、读无额外计算）；仅取值计算、不建索引时用 `VIRTUAL`。
@@ -251,9 +251,11 @@ CREATE TABLE t_order_item (
     product_id      BIGINT       NOT NULL,
     product_name    VARCHAR(128) NOT NULL,
     spec            VARCHAR(64)  NULL,
-    price           JSON         NULL COMMENT '金额值对象',
+    price_value     DECIMAL(18, 2) NULL COMMENT '单价数值（A：Money 展开）',
+    price_currency  CHAR(3)        NULL COMMENT '单价币种（A：Money 展开）',
     quantity        INT          NOT NULL,
-    subtotal        JSON         NULL COMMENT '金额值对象',
+    subtotal_value  DECIMAL(18, 2) NULL COMMENT '小计数值（A：Money 展开）',
+    subtotal_currency CHAR(3)      NULL COMMENT '小计币种（A：Money 展开）',
     created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by      VARCHAR(64)  NULL,
     updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -295,9 +297,11 @@ CREATE TABLE t_order_item (
     product_id     BIGINT       NOT NULL,
     product_name   VARCHAR(128) NOT NULL,
     spec           VARCHAR(64)  NULL,
-    price          JSON         NULL COMMENT '金额值对象',
+    price_value    DECIMAL(18, 2) NULL COMMENT '单价数值（A：Money 展开）',
+    price_currency CHAR(3)        NULL COMMENT '单价币种（A：Money 展开）',
     quantity       INT          NOT NULL,
-    subtotal       JSON         NULL COMMENT '金额值对象',
+    subtotal_value DECIMAL(18, 2) NULL COMMENT '小计数值（A：Money 展开）',
+    subtotal_currency CHAR(3)     NULL COMMENT '小计币种（A：Money 展开）',
     created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by     VARCHAR(64)  NULL,
     updated_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,

@@ -255,7 +255,7 @@ protected abstract OperationRegistry operationRegistry();     // 返回操作注
 ```java
 public class Order extends AggregateRoot<Long> {
 
-    private String status;
+    private OrderStatus status;   // 枚举值对象（IEnumValue）
 
     public Order(Long id) {
         this.setEntityId(id);

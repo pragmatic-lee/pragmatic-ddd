@@ -290,7 +290,7 @@ public class OrderItem implements ITrackable<Long> {
 
     <!-- 主 resultMap -->
     <resultMap id="OrderMap" type="Order">
-        <id property="id" column="id"/>
+        <id property="entityId" column="id"/>
         <result property="orderNo" column="order_no"/>
         <association property="items" resultMap="TrackedItemsMap"/>
     </resultMap>
@@ -342,12 +342,10 @@ public class OrderRepository {
 
 ```java
 @Repository
-public class OrderRepository {
+public class OrderRepository extends AbstractRepository<Long, Order> {
 
-    private final OrderMapper orderMapper;
-    private final OrderItemMapper itemMapper;
-
-    public void save(Order order) {
+    @Override
+    protected void doUpdate(Order order) {
         orderMapper.update(order);
 
         TrackedList<OrderItem, Long> items = order.itemsTrace();
@@ -364,26 +362,29 @@ public class OrderRepository {
         }
 
         if (!items.getAppendedItems().isEmpty()) {
-            itemMapper.batchInsert(order.getId(), items.getAppendedItems());
+            itemMapper.batchInsert(order.getEntityId(), items.getAppendedItems());
         }
     }
 }
 ```
 
+> 落库入口不要覆写 `save` / `update` / `insert` / `remove`——`AbstractRepository` 在这四个方法里统一触发 `triggerDataSyncHook`，子类只实现 `doUpdate` / `doInsert` / `doRemove`；`save` 是 `IRepository` 的 `default`，由 `isEntityDelete()` / `isNew()` 路由（详见 [仓储写模型](./repository-write.md)）。
+
 `TrackedMap` 的 `putMap` 按 key 是否在基线分流为 INSERT / UPDATE，消费方式如下：
 
 ```java
-public void save(Product product) {
+// 仓储子类内：在 doUpdate（或 doInsert）里消费 TrackedMap 四桶
+protected void doUpdate(Product product) {
     productMapper.update(product);
 
     TrackedMap<String, Attribute> attrs = product.attributesTrace();
 
     if (!attrs.getInsertedEntries().isEmpty())
-        attrMapper.batchInsert(product.getId(), attrs.getInsertedEntries());
+        attrMapper.batchInsert(product.getEntityId(), attrs.getInsertedEntries());
     if (!attrs.getUpdatedEntries().isEmpty())
-        attrMapper.batchUpdate(product.getId(), attrs.getUpdatedEntries());
+        attrMapper.batchUpdate(product.getEntityId(), attrs.getUpdatedEntries());
     if (!attrs.getRemovedEntries().isEmpty())
-        attrMapper.batchDelete(product.getId(), attrs.getRemovedEntries());
+        attrMapper.batchDelete(product.getEntityId(), attrs.getRemovedEntries());
 }
 ```
 
@@ -499,6 +500,8 @@ MyBatis 直接反射设置 `TrackedList.initCollection` / `TrackedMap.initMap` �
 
 ### 5.2 错误用法汇总
 
+| 错误用法 | 后果 | 正确做法 |
+| --- | --- | --- |
 | 用 `removeById(旧) + append(新)` 改一行 | 退化为 DELETE + INSERT，重写审计字段、多一次 IO | 用 `replace(newItem)` |
 | 对无 id 的新子项调用 `replace` | id 为空 → 按新增处理（进新增桶） | 新子项用 `append` |
 | 不加载基线就直接 `replace` 一个库里已有的行 | 未知 id 按新增，变成 INSERT 并可能撞唯一键 | 先按聚合加载基线再 `replace` |

@@ -141,7 +141,7 @@ eventManager.shutdown();
 | `.topicResolver(...)` | 必填 | `ITopicResolver`，缺则 `build()` 抛 `NPE` |
 | `.producer(...)` | 可选 | 外部注入 Remoting `MQProducer`，与 Spring 容器共享；未注入则框架自建（单实例复用） |
 | `.serializer(...)` / `.metrics(...)` / `.orderManager(...)` | 可选 | 缺省 `Fastjson2EventSerializer` / `NoOpEventMetrics` / `SubscriberOrderManager` |
-| `start()` | 方法 | 真正拉起 Producer/Consumer 收发；**无 `init()`**，先 `build` 再 `start` |
+| `start()` | 方法 | 真正拉起 Producer/Consumer 收发；`build` 后调 `start()`（继承自 `AbstractEventManager` 的 `init()` 是空实现，可调用但不做任何事） |
 | `shutdown()` | 方法 | 释放 Consumer 与自建 Producer（外部注入的 Producer 不关闭） |
 
 ### 2.3 gRPC 事件管理器
@@ -381,7 +381,7 @@ _root_ → __dispatch__ ─┬─ notify-customer   → publish 只发 1 条 __d
 
 ### 3.3 受控启动与 init 误区
 
-> ⚠️ **重要约束**：管理器构造（`build`）后**不会**建立任何网络连接；真正的收发由 `start()` 触发（gRPC 的 `build` 即连接，故推迟到 `start`）。**不存在 `init()` 方法**，调用会编译失败。应用应待全部下游依赖就绪后再调 `start()`，避免 Consumer 提前拉消息而下游未准备好。
+> ⚠️ **重要约束**：管理器构造（`build`）后**不会**建立任何网络连接；真正的收发由 `start()` 触发（gRPC 的 `build` 即连接，故推迟到 `start`）。`init()` 继承自 `AbstractEventManager` 且为空实现，可调用但不做任何事——启动收发必须调 `start()`。应用应待全部下游依赖就绪后再调 `start()`，避免 Consumer 提前拉消息而下游未准备好。
 
 ### 3.4 死信队列格式
 
@@ -441,7 +441,7 @@ OutboxRelay relay = new OutboxRelay(
         eventManager,
         new Fastjson2EventSerializer(),
         Executors.newScheduledThreadPool(1),
-        new OutboxRelayConfig(Duration.ofSeconds(5), Duration.ofSeconds(30),100, 5));
+        OutboxRelayConfig.defaultConfig());   // 默认 pollInterval=5min、grace=30s、batchSize=200、maxAttempts=10
 relay.start();
 ```
 
@@ -485,7 +485,7 @@ public class MyEventMetrics implements IEventMetrics {
 | 概念 | 关键事实 | 最关键约束 |
 |------|----------|------------|
 | `RocketMqProperties` | 链式 setter 或 `bind(source)`；`RocketMqConfiguration` 为门面 | `nameServer`（Remoting）/ `proxyAddr`（gRPC）二选一必填 |
-| `RocketMqEventManager` | Remoting，4.x/5.x | `builder().config().topicResolver().build()`，无 `init()`，用 `start()` |
+| `RocketMqEventManager` | Remoting，4.x/5.x | `builder().config().topicResolver().build()` 后调 `start()`（`init()` 为空实现，不替代 `start()`） |
 | `RocketMqGrpcEventManager` | gRPC，仅 5.x + Proxy | 同 builder 结构；Producer 类型为 gRPC `Producer` |
 | `IConsumerSpecProvider` | gRPC 分组策略 SPI | 缺省 `SharedConsumerSpecProvider`；一个 topic 至多归属一个消费组 |
 | `ConsumerSpec` | gRPC 消费规格 | `group` / `topics` / `ClientConfiguration` / `maxReconsumeTimes` 均不可为空 |

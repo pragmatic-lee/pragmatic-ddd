@@ -373,7 +373,7 @@ public void placeWithDeduction(CreateOrderInput orderInput,
 }
 ```
 
-> ⚠️ **新增条目为什么传空 `Consumer`**：`EntityFactory.create` 内已完成领域动作（含 Resolver 派生属性计算与充血方法调用），工作单元对该条目只负责校验 → 落库 → 发事件，领域逻辑无需重复执行。同样的写法见 §4.10.3 可补偿用例 `compensableExecutor.execute(order, orderRule, orderRepository, t -> {})`。
+> ⚠️ **新增条目为什么传空 `Consumer`**：`EntityFactory.create` 内已完成领域动作（含 Resolver 派生属性计算与充血方法调用），工作单元对该条目只负责校验 → 落库 → 发事件，领域逻辑无需重复执行。注意：可补偿用例与非新增（需声明 `requireExternal`）的场景仍须在 `Consumer` 里执行业务方法（如 `Order::place`），不要传空 lambda。
 
 > **Resolver 的复用边界**：同一字段若在多个业务场景（创建 / 修改 / 不同 Command DTO）都要计算，用 `EntityPropertyResolvers` 把同一个 `IEntityPropertyCalculator` 适配到各场景的 Command DTO，**一处定义多处复用**（见 [核心：应用服务 §2.4](../core/application-service.md)）。Resolver 由 Factory / Updater 内部调用，不直接作为工作单元条目。
 
@@ -494,7 +494,7 @@ public class OrderWriteService extends AbstractApplicationService implements ICo
     /** 下单：建聚合（聚合声明库存预占需求）→ 框架执行外部动作并兜底补偿 → 校验落库发事件。 */
     public Order placeOrder(CreateOrderInput input) {
         Order order = orderFactory.create(input);
-        return compensableExecutor.execute(order, orderRule, orderRepository, t -> {});
+        return compensableExecutor.execute(order, orderRule, orderRepository, Order::place);   // 领域逻辑内 requireExternal
     }
 }
 ```
@@ -531,7 +531,7 @@ public class ReserveInventoryCompensationHandler implements ICompensationHandler
 
 - **业务方法内"先 `recordOperation` 后 `collectEvent`"**：事件 `operationCode` 自动取本次记录的因果操作（单值）；顺序颠倒抛 `OperationException`。详见 [操作注册表设计](./operation-registry-design.md)。
 - **延迟事件（ID 后生成必用）**：构造期 `entityId` 为 `null`，用 `() -> XxxEvent.buildEvent(this)`，发布时才读真实 ID。详见 [事件建模指南](./event-modeling.md)。
-- **事务边界**：`@Transactional` 由调用方（WriteService 方法 / 执行器）负责，仓储不管理事务。
+- **事务边界**：由调用方（执行器经 `TransactionOperations` 开启编程式事务，如 `CommandExecutor` / `OutboxCommandExecutor` / `UnitOfWork`）负责；仓储不管理事务，也不在仓储 / 聚合上另加 `@Transactional`（见 [仓储设计原则 §1.5](./repository-design.md)）。
 - **异常响应映射**：`BrokenRuleException`（单条）/ `BrokenRuleAggregateException`（全量）/ `PragmaticException`（兜底），用 `@RestControllerAdvice` 统一映射：
 
 ```java
@@ -547,7 +547,7 @@ public ResponseEntity<ErrorResponse> handleBrokenRule(BrokenRuleException e) {
 | --- | --- | --- |
 | 应用服务里写业务规则 / 状态判断 | 业务逻辑泄漏到应用层、不可复用 | 业务逻辑内聚聚合根，校验走规则容器 |
 | 走 `execute()` 的用例又手动调 `satisfiesRule` / 抛异常 | 与模板第 2 步重复校验，违反状态与事件被处理两次 | `execute()` 已内置校验与抛异常，应用服务只传规则容器、不再手动调用；仅非模板路径才自行两步 |
-| 应用服务 / 领域服务实现里写 `if` 校验逻辑 | 不变量散落在应用层，规则容器形同虚设、无法统一收集 | 不变量判定集中在 `OrderRule.registerRules()`；外部校验契约的实现只做取数 / 转换返回 `RuleCheckResult`，不重复判定 |
+| 应用服务 / 领域服务实现里写 `if` 校验逻辑 | 不变量散落在应用层，规则容器形同虚设、无法统一收集 | 不变量判定集中在 `OrderRule.init()`；外部校验契约的实现只做取数 / 转换返回 `RuleCheckResult`，不重复判定 |
 | 绕过 `execute()` 手动编排放事件 / 清状态 | 模板顺序丢失、事件清理遗漏 | 统一走 `execute()` / `tryExecute()` |
 | Updater / Factory 里做校验或持久化 | 职责混杂、模板被打断 | Updater 只转换 + 调充血方法；校验 / 持久化交模板 |
 | 每个方法 new 一个执行器 / 事件管理器 | 资源浪费、语义漂移 | 构造器注入一次，复用 `AbstractApplicationService` |

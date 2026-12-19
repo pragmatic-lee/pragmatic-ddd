@@ -191,7 +191,7 @@ RuntimeException
 
 ### 4.3 捕获与处理规范
 
-- 写侧：`catch (IllegalArgumentException e)` 处理契约违例；乐观锁冲突捕获 `doUpdate` 抛出的 `OptimisticLockConflictException`（项目自定义，见 [仓储写模型 §4.3](./repository-write.md)）后重新 `findById` 拉取最新快照、重放命令。
+- 写侧：`catch (IllegalArgumentException e)` 处理契约违例；乐观锁冲突捕获 `doUpdate` 抛出的 `OptimisticLockingFailureException`（Spring 场景用 `org.springframework.dao.OptimisticLockingFailureException`，见 [仓储写模型 §4.3](./repository-write.md)）后重新 `findById` 拉取最新快照、重放命令。
 - 读侧：`ProjectionExceptions` 的包装方法对已抛出的 `ProjectionException` 原样传递、不二次包装，调用方可准确区分「存储不可达」与「条件不支持」。
 - 不要把 `ProjectionReducerNotFoundException` 降级为「业务上查不到」——它表示装配缺失，属接线 bug（`ProjectionSearcherNotFoundException` 仅历史兼容，现设计下不会抛出）。
 - 对账侧：遍历 `ReconciliationManager.reconcile` 返回的 `Map<ReplicaKey, Reconciliation>`，对 `STALE` / `ORPHAN` 做监控埋点；`rebuild` 失败建议配合延迟重试而非同步阻塞。
@@ -216,12 +216,12 @@ RuntimeException
 | 分层 | 类型 | 命名格式 | 示例 |
 | --- | --- | --- | --- |
 | 写侧 | 仓储契约 | `I{聚合名}Repository`（继承 `IRepository`） | `IOrderRepository` |
-| 写侧 | 仓储实现 | `{聚合名}{集成模块}Repository`（继承 `AbstractRepository`） | `OrderMybatisRepository` |
+| 写侧 | 仓储实现 | `{聚合名}Repository`（继承 `Abstract{Agg}Repository`，不加 `Impl` 后缀） | `OrderRepository` |
 | 写侧 | 抽象持久化方法 | `do{Insert\|Update\|Remove}`（`protected abstract`） | `doInsert` / `doUpdate` / `doRemove` |
 | 读侧 | 领域源端口 | `I{聚合}{存储}Source`（`extends` 查询族 + `getReducer`） | `IOrderESSource` |
 | 读侧 | 写读一体源 | `{聚合}{存储}Source`（继承 `AbstractProjectionSource`） | `OrderEsSource` |
-| 读侧 | 投影标记接口 | `{聚合}Projection`（实现 `IAggregateProjection`） | `OrderSummary` |
-| 读侧 | 投影器 | `Abstract{聚合}Projector`（继承 `AbstractAggregateProjector`） | `AbstractOrderProjector` |
+| 读侧 | 投影标记接口 | `{聚合}{形态}Projection`（实现 `IAggregateProjection`） | `OrderSummaryProjection` |
+| 读侧 | 投影器 | `{聚合}{存储}Projector`（继承 `AbstractAggregateProjector`） | `OrderEsProjector` |
 | 读侧 | 裁剪器 | `{聚合}{目标}Reducer`（实现 `IReducer<S, X>`） | `OrderSummaryReducer` |
 | 读侧 | 查询条件对象 | `{聚合}{查询形态}Query`，sealed interface | `OrderPageQuery` |
 | 对账 | 副本标识常量 | `{聚合}{存储}Targets.REPLICA_ID` / `REPLICA_KEY` | `OrderEsTargets.REPLICA_ID` |

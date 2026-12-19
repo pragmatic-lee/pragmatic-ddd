@@ -545,7 +545,7 @@
 public interface I{Agg}Projection extends IAggregateProjection {
 }
 
-public interface I{Agg}EsSource extends IProjectionByIdSearcher<{Agg}EsProjection>,
+public interface I{Agg}ESSource extends IProjectionByIdSearcher<{Agg}EsProjection>,
         IOneQuerySearcher<{Agg}EsProjection, {Agg}OneQuery>,
         IPagedQuerySearcher<{Agg}EsProjection, {Agg}PageQuery> {
     // 按实际支撑的族增删：不支撑 List 族就不要 extends IListQuerySearcher
@@ -664,7 +664,7 @@ public class {Agg}{Target}Reducer implements IReducer<{Agg}EsProjection, {Agg}{T
 @Slf4j
 @Component
 public class {Agg}EsSource extends AbstractProjectionSource<{Agg}, Long, {Agg}EsProjection>
-        implements I{Agg}EsSource {
+        implements I{Agg}ESSource {
 
     public {Agg}EsSource({Agg}EsProjector projector, {Agg}{Target}Reducer reducer) {
         super(ProjectionSource.of({Agg}EsTargets.REPLICA_ID),
@@ -702,7 +702,7 @@ public class {Agg}EsSource extends AbstractProjectionSource<{Agg}, Long, {Agg}Es
 
 ```java
 @Component
-public class {Agg}DataSyncEsHandle implements I{Agg}DataSyncEsHandle {
+public class {Agg}DataSyncEsProjectionHandle implements I{Agg}DataSyncEsProjectionHandle {
 
     @Override
     public void handleEvent({Agg}DataSyncEvent event) {
@@ -729,7 +729,7 @@ public class {Agg}ReadService implements IQueryApplicationService {
 
     private final I{Agg}RedisSource {agg}RedisSource;
 
-    private final I{Agg}EsSource {agg}EsSource;
+    private final I{Agg}ESSource {agg}EsSource;
 
     /** 详情：按标识读缓存副本，未命中返回 null，不回退 ES。 */
     public {Agg}DetailProjection getDetail(Long aggregateId) {
@@ -752,7 +752,7 @@ public class {Agg}ReadService implements IQueryApplicationService {
 本文档只引用、不重复框架机制：
 
 - [投影读模型设计](/best-practices/projection-design)：四角色、落地方式、关键约束与反模式
-- [投影基类 API](/best-practices/projection-api)：可编译方法签名（零上下文场景必读）
+- [API 索引](/reference/api-index)：框架公共类型与签名速查
 - [ES 配置](/best-practices/elasticsearch-config)：RestClient 单 Bean、投影写入、限流
 - [事件订阅领域服务](/best-practices/event-subscriber-pattern) / [事件建模](/best-practices/event-modeling)
 - [枚举值处理](/best-practices/enum-value)：条件族与投影中枚举降级

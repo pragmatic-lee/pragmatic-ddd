@@ -13,7 +13,7 @@
 | 类别 | 内容 | 上提前（使用方手写，历史基线） | 上提后 |
 | --- | --- | --- | --- |
 | 桥接适配 | `TransactionOperations` ↔ Spring 事务、`IConfigurationSource` ↔ `Environment`、Outbox / 号段 / 补偿语句执行器 ↔ `SqlSessionTemplate` | 3 个 `Spring*` 类 + 逐键搬运的配置源 | 4 个 `Spring*` 类 + 1 个配置源，共 5 个 bridge 适配器 |
-| 装配流程 | 配置源、复杂类型上下文、事务、事件总线、Outbox 八个 Bean、号段 ID、补偿装饰器（durable 时含 WAL 日志、中继与调度） | 100+ 行 `@Bean` 方法 | 11 个 AutoConfiguration |
+| 装配流程 | 配置源、复杂类型上下文、事务、事件总线、Outbox 八个 Bean、号段 ID、批处理执行器、补偿装饰器（durable 时含 WAL 日志、中继与调度） | 100+ 行 `@Bean` 方法 | 12 个 AutoConfiguration |
 | 复杂类型装配 | 枚举 / 值对象 / 集合列的 TypeHandler | 每个聚合各建一份 `TypeHandlerContext` 并自行注册（MyBatis 全局单槽互相覆盖） | 业务只声明 `TypeHandlerDeclaration`，由 starter 合并出唯一 `TypeHandlerContext` |
 | 启动时机 | 应用就绪后再拉起事件收发与兜底轮询 | 多个 `ApplicationRunner` | 2 个 `SmartLifecycle`：`DddStartupLifecycle` 与 durable 专用的 `CompensationRelayLifecycle` |
 
@@ -90,13 +90,15 @@ optional 依赖不会随 starter 传递给使用方。要用 Outbox / 号段 ID 
 
 ## 3. 装配链路总览
 
-11 个自动配置类经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册，语义上构成一条链：
+12 个自动配置类经 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册，语义上构成一条链：
 
 ```text
 DddConfigurationAutoConfiguration          IConfigurationSource（读 Spring Environment）
         │
         ├──────────────────────────► DddMybatisTypeHandlerAutoConfiguration
         │                            收集 TypeHandlerDeclaration → 唯一 TypeHandlerContext
+        ├──────────────────────────► DddBatchAutoConfiguration
+        │                            批处理配置 BatchConfig + 批处理线程池 dddBatchExecutor
         ▼
 DddTransactionAutoConfiguration            TransactionOperations（桥接 PlatformTransactionManager）
         │            ┌───────────────────┘
@@ -120,10 +122,11 @@ DddCompensationAutoConfiguration           把 OutboxCommandExecutor 装饰为�
 DddLifecycleAutoConfiguration              容器就绪后按序 start()
 ```
 
-显式顺序约束有四处：
+显式顺序约束有六处（含批处理）：
 
 | 自动配置 | 排序声明 | 目的 |
 | --- | --- | --- |
+| `DddBatchAutoConfiguration` | `after = DddConfigurationAutoConfiguration.class` | 等 `IConfigurationSource` 注册完再求值 |
 | `DddTransactionAutoConfiguration` | `after = DataSourceTransactionManagerAutoConfiguration.class` | 等官方事务管理器注册完再求值 |
 | `DddOutboxAutoConfiguration` / `DddIdGeneratorAutoConfiguration` | `after = DddTransactionAutoConfiguration.class` | 等 `TransactionOperations` 注册完再求值 |
 | `DddRocketMqAutoConfiguration` / `DddRocketMqGrpcAutoConfiguration` | `after = DddRocketMqCommonAutoConfiguration.class` | 等协议无关的 `RocketMqProperties` / `IEventSerializer` 注册完再求值 |
@@ -135,6 +138,7 @@ DddLifecycleAutoConfiguration              容器就绪后按序 start()
 | 自动配置 | classpath 条件 | 容器条件 | 属性条件 | 产出 Bean（可覆盖性见 §6） |
 | --- | --- | --- | --- | --- |
 | `DddConfigurationAutoConfiguration` | 无 | 无 | 无 | `IConfigurationSource` |
+| `DddBatchAutoConfiguration` | `Batch`（`pragmatic-ddd-core` application.batch） | 无 | `pragmatic-ddd.batch.enabled`，缺省生效 | `BatchConfig`、`ExecutorService`（`dddBatchExecutor`，`destroyMethod=shutdown`） |
 | `DddMybatisTypeHandlerAutoConfiguration` | `TypeHandlerContext`、`TypeHandlerAssembler`（均来自 `pragmatic-ddd-mybatis`） | 存在至少一个 `TypeHandlerDeclaration`（方法级条件） | 无 | 唯一的 `TypeHandlerContext`（业务已声明同名 Bean 时退让） |
 | `DddTransactionAutoConfiguration` | `TransactionOperations`、`PlatformTransactionManager` | 存在 `PlatformTransactionManager` | 无 | `TransactionOperations` |
 | `DddRocketMqCommonAutoConfiguration` | `RocketMqProperties`、`IEventManager` | 无 | `pragmatic-ddd.event.bus=rocketmq`，**缺省即生效** | `RocketMqProperties`、`IEventSerializer` |
@@ -266,6 +270,7 @@ spring.autoconfigure.exclude=io.pragmatic.ddd.springboot.outbox.DddOutboxAutoCon
 | `pragmatic-ddd.compensation.relay-poll-interval` | `DddCompensationProperties`，默认 `10s` | durable 中继轮询间隔，Duration 支持简单写法；必须为正，否则启动即失败 |
 | `pragmatic-ddd.event.rocketmq.*` | 框架 `ConfigurationBinder` | `name-server`、`proxy-addr`、`producer-group`、`consumer-group`、`retry-times-when-send-failed`、`send-msg-timeout`、`compress-msg-body-over-howmuch`、`default-delay-level`、`max-reconsume-times` |
 | `pragmatic-ddd.event.kafka.*` | 框架 `ConfigurationBinder` | 缺省回退 `bootstrap-servers=127.0.0.1:9092`、`group=pragmatic_ddd_consumer` |
+| `pragmatic-ddd.batch.*` | `@ConditionalOnProperty` + 框架 `ConfigurationBinder` | `pragmatic-ddd.batch.enabled`（缺省 true）；`pragmatic-ddd.batch.executor.*`（`core-pool-size` / `max-pool-size` / `keep-alive-seconds` / `queue-capacity`）绑定 `BatchConfig` |
 
 ::: danger 两套绑定规则并存
 `pragmatic-ddd.outbox.*` 走 Spring 官方绑定，支持 relaxed binding；`pragmatic-ddd.event.rocketmq.*` / `pragmatic-ddd.event.kafka.*` 走框架的 `ConfigurationBinder`，**只做 kebab-case 精确匹配**——必须写 `pragmatic-ddd.event.rocketmq.name-server`，写成 `pragmatic-ddd.event.rocketmq.nameServer` 读不到。
@@ -369,11 +374,11 @@ PostgreSQL 场景需改扫 `.../postgres/*.xml`（三个目录各一份），并
 
 | 问题 | 结论 |
 | --- | --- |
-| starter 里有什么 | 5 个 bridge 适配器 + 11 个 AutoConfiguration + 2 个 Properties + 2 个 SmartLifecycle |
+| starter 里有什么 | 5 个 bridge 适配器 + 12 个 AutoConfiguration + 2 个 Properties + 2 个 SmartLifecycle |
 | 怎么确认某一环没装上 | 查 §4 生效条件矩阵，缺条件即整块静默跳过（无告警） |
 | 怎么关掉某一环 | 声明同类型 Bean（单点）／ `pragmatic-ddd.*.enabled`（整块）／ `spring.autoconfigure.exclude`（整类） |
 | 必须自己给的 Bean | `ITopicResolver`、`IdGeneratorDefinition`、`TypeHandlerDeclaration`、`ICompensableAction`、durable 时的 `ICompensationHandler`、订阅者注册 |
 | 复杂类型上下文谁产出 | starter 收集全部 `TypeHandlerDeclaration` 合并出唯一 `TypeHandlerContext`；业务自定义该 Bean 时退让（§5.5） |
 | 最容易踩的坑 | 框架 Mapper XML 未纳入 `mybatis.mapper-locations`（§9.1）；缺 `ITopicResolver`（§9.2）；多聚合各建 `TypeHandlerContext` 互相覆盖（§5.5） |
 | 补偿执行器注不进来 | 已修复：`after = DddOutboxAutoConfiguration` 固定顺序，且有测试锁死（§9.7） |
-| 配置前缀口径 | 全部统一带 `pragmatic-ddd.` 前缀：`pragmatic-ddd.outbox` / `pragmatic-ddd.compensation` / `pragmatic-ddd.event.*`；复杂类型装配无配置键 |
+| 配置前缀口径 | 全部统一带 `pragmatic-ddd.` 前缀：`pragmatic-ddd.outbox` / `pragmatic-ddd.compensation` / `pragmatic-ddd.event.*` / `pragmatic-ddd.batch.*`；复杂类型装配无配置键 |

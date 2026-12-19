@@ -193,7 +193,7 @@ public class OrderSummaryProjector extends AbstractAggregateProjector<Order, Ord
 
     @Override
     public OrderSummary project(Order order) {
-        return new OrderSummary(order.getId(), order.getStatus(), order.getTotalAmount());
+        return new OrderSummary(order.getEntityId(), order.getStatus(), order.getTotalAmount());
     }
 }
 ```

@@ -213,14 +213,14 @@ public interface IOrderDataSyncEsProjectionHandle
 @Component
 public class OrderPaidSmsNotifyHandle implements IOrderPaidSmsNotifyHandle {
 
-    private final OrderRepository orderRepository;
+    private final IOrderRepository orderRepository;
 
     private final IUserDependency userDependency;
 
     private final ISmsDependency smsDependency;
 
     public OrderPaidSmsNotifyHandle(
-            OrderRepository orderRepository,
+            IOrderRepository orderRepository,
             IUserDependency userDependency,
             ISmsDependency smsDependency) {
         this.orderRepository = orderRepository;
@@ -254,12 +254,12 @@ public class OrderPaidPointsGrantHandle implements IOrderPaidPointsGrantHandle {
 
     private static final int POINTS_PER_YUAN = 1;
 
-    private final OrderRepository orderRepository;
+    private final IOrderRepository orderRepository;
 
     private final IUserPointsDependency userPointsDependency;
 
     public OrderPaidPointsGrantHandle(
-            OrderRepository orderRepository,
+            IOrderRepository orderRepository,
             IUserPointsDependency userPointsDependency) {
         this.orderRepository = orderRepository;
         this.userPointsDependency = userPointsDependency;
@@ -301,12 +301,12 @@ public class OrderPaidPointsGrantHandle implements IOrderPaidPointsGrantHandle {
 @Component
 public class OrderDataSyncEsProjectionHandle implements IOrderDataSyncEsProjectionHandle {
 
-    private final OrderRepository orderRepository;
+    private final IOrderRepository orderRepository;
 
     private final OrderEsSource esSource;
 
     public OrderDataSyncEsProjectionHandle(
-            OrderRepository orderRepository,
+            IOrderRepository orderRepository,
             OrderEsSource esSource) {
         this.orderRepository = orderRepository;
         this.esSource = esSource;
@@ -347,7 +347,7 @@ public class OrderRedisCacheHandle implements IOrderRedisCacheHandle {
 
 - **一个副本一个订阅者**：ES 与 Redis 是两个平级订阅者，各自驱动自己的 `Source`（写读一体，落在 `projection/replica/` 包），互不引用、互不感知。
 - **先按 `event.getDataSyncAction()` 分流**：`PURGE` 直接 `源.purge(id)`，`UPSERT` 才 `findById` 后 `源.sync(order)`；聚合查不到（物理删后的补偿消息）一律转 `源.purge(id)`，不得静默 `return`——否则残留条目只能等对账 `ORPHAN` 兜底。
-- **物化版本取 `event.getVersion()`**（`collectEvent` 回填的 `getNewVersion()`），不取 `order.getOldVersion()`——后者是对账补偿路径的口径。
+- **物化版本由 `源.sync(aggregate)` 以 `aggregate.getOldVersion()` 写入**。订阅者 `findById` 拿到的是刚持久化后的聚合，其 `oldVersion` 即本次新版本（等于 `event.getVersion()`，两者同源）；不要用 save 前旧聚合实例的 `oldVersion`（那是改前版本）。
 - **编排收敛到 `源.sync(aggregate)`**：订阅者只做 `findById` + `sync` 两件事，project→materialize 的内部四步由源完成；投影映射与存储读写留在基础设施层，订阅者只做装配编排。
 - 投影 / 源 / 检索 / 裁剪 / 对账的完整落地见 [投影读模型代码落地指南](./projection-design.md)。
 
@@ -481,7 +481,7 @@ evtManager.registerFanoutRoot(OrderPaidEvent.class);
 ### 5.8 幂等与版本
 
 - 事件可能被重复投递（MQ 重投、消费重试）。外部副作用必须带幂等键（示例用订单标识作 `bizId`）。
-- 副本物化用 External 版本：写入版本为 `event.getVersion()`，落后版本会被存储拒绝并抛冲突异常，由 [对账补偿](./projection-design.md) 兜底。
+- 副本物化用 External 版本：由 `源.sync(aggregate)` 取 `aggregate.getOldVersion()` 写入（订阅者 `findById` 后的 `oldVersion` 即本次新版本，与 `event.getVersion()` 同源），落后版本会被存储拒绝并抛冲突异常，由 [对账补偿](./projection-design.md) 兜底。
 - 顺序颠倒的事件（先到版本大、后到版本小）会被存储拒绝，不会写脏副本。
 
 ### 5.9 投递策略与生命周期
@@ -516,7 +516,7 @@ evtManager.registerFanoutRoot(OrderPaidEvent.class);
 | `handleEvent` 里 `try-catch` 静默返回 | 副本落后 / 动作丢失被掩盖，对账失效 | 基础设施异常上抛；仅业务「无需处理」用 `if` 短路 |
 | 不标 `@DomainService` 或 `category` 标错 | `category()` 返回 `UNKNOWN`，丢失分类元信息 | 标注 `EVENT_SUBSCRIBER`，`targetName` 填事件类名 |
 | 不同包下定义同名事件类 | 简单类名即路由 key，串事件 | 事件类名全局唯一 |
-| 物化时版本取 `order.getOldVersion()` | 事件路径与对账路径版本口径混用，副本版本错乱 | 事件路径取 `event.getVersion()`，对账路径才用 `getOldVersion()` |
+| 物化时用 save 前旧聚合实例的 `oldVersion`（未重新 `findById`） | 写入改前版本，副本版本落后 | 订阅者 `findById` 后经 `源.sync(order)`，由其 `oldVersion`（= 本次新版本）物化 |
 | 同步事件不判动作直接 `sync` | `PURGE` 被当成普通更新，删掉的聚合残留副本 | 先判 `getDataSyncAction()`：`PURGE` → `源.purge(id)` |
 | 同步事件聚合查不到就 `return` | 物理删后的残留条目只能等对账兜底 | 转 `源.purge(id)` |
 | 业务方法里手工发 `PURGE` | 动作语义脱离持久化事实，可能误删副本 | `PURGE` 只由 `triggerDataSyncHook` 删除路径产生 |

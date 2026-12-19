@@ -257,7 +257,7 @@ public class Address implements IValueObject {
     // getter / setter
 }
 
-// 3. 聚合根字段
+// 3. 聚合根字段（真实项目聚合根须 extends AggregateRoot<ID>）
 public class Order {
     private OrderStatus status;       // -> status_code 列
     private Address profile;          // -> profile_json 列

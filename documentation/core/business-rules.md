@@ -200,6 +200,11 @@ findRuleByMessageCode(MessageCode) / findRulesByMessageCode(MessageCode...);    
 ```java
 public class InvoiceRule extends EntityRule<Invoice> {
 
+    public InvoiceRule() {
+        super();
+        this.init();                           // 首次注册（框架构造器不自动调 init()）
+    }
+
     @Override
     public void init() {                       // 框架钩子：reset() 时被调用重建规则
         // 单参数适配：不关心旧实体，lambda 第二参忽略即可
@@ -211,7 +216,7 @@ public class InvoiceRule extends EntityRule<Invoice> {
 }
 ```
 
-> **命名与初始化入口**：规则容器统一命名 `{聚合}Rule`、注册表 `{聚合}RuleRegistry`，规则在覆写的 `public void init()` 中 `addRule`（构造器可主动调一次 `init()` 完成首次注册）。`init()` 是 `IRuleBuild` 的 public 钩子、`EntityRule.reset()` 会调用它重建规则，故不可降为 `protected` 或改私有方法。完整范式见 [聚合业务规则](../best-practices/order-rule-pattern.md)。
+> **命名与初始化入口**：规则容器统一命名 `{聚合}Rule`、注册表 `{聚合}RuleRegistry`，规则在覆写的 `public void init()` 中 `addRule`；**构造器必须主动调一次 `init()`** 完成首次注册（框架 `EntityRule` 构造器不自动调用，不调则规则集为空、校验永远通过）。`init()` 是 `IRuleBuild` 的 public 钩子、`EntityRule.reset()` 会调用它重建规则，故不可降为 `protected` 或改私有方法。完整范式见 [聚合业务规则](../best-practices/order-rule-pattern.md)。
 
 ### 2.6 激活条件：IActiveRuleCondition
 

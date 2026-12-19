@@ -12,16 +12,18 @@
 // ✅ 推荐：Order 聚合只持有 OrderItem 的引用
 public class Order extends AggregateRoot<Long> {
     private TrackedList<OrderItem, Long> items;
-    private String status;
+    private OrderStatus status;   // 枚举值对象（见 enum-value.md）
     private long amount;
 }
 
-// ❌ 反模式：Order 聚合包含 Customer 和 Product 的完整数据
+// ❌ 反模式：Order 聚合包含 Inventory 和 Product 聚合的完整数据
 public class Order extends AggregateRoot<Long> {
-    private Customer customer;    // 应改为 customerId
+    private Inventory inventory;    // 应改为 inventoryId
     private List<Product> products; // 应改为 productIds
 }
 ```
+
+> 这里禁止的是持有**其他聚合根的对象引用**；若 `Customer` 是 Order 聚合内的**内嵌值对象**（如数据库设计中的 `customer JSON`），持有它是允许的。
 
 ### 1.2 ID 引用而非对象引用
 
@@ -36,7 +38,7 @@ public class Order extends AggregateRoot<Long> {
 
 // ❌ 反模式
 public class Order extends AggregateRoot<Long> {
-    private Customer customer;  // 持有完整对象引用
+    private Inventory inventory;  // 持有其他聚合根完整对象引用
 }
 ```
 

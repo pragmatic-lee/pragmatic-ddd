@@ -26,7 +26,7 @@ domain/order/
 | 命名 | 约定 | ✅ 示例 | ❌ 反例 |
 | --- | --- | --- | --- |
 | 注册表类 | `{聚合}RuleRegistry`，继承 `BrokenRuleRegistry` | `OrderRuleRegistry` | `OrderBrokenRules` |
-| 消息码常量 | `public static final MessageCode`，全大写下划线 | `AMOUNT_POSITIVE` | `orderAmountPositive` |
+| 消息码常量 | `public static final MessageCode`，带聚合前缀 + 全大写下划线 | `ORDER_AMOUNT_POSITIVE` | `orderAmountPositive` |
 | 单例 | `public static final INSTANCE` | `OrderRuleRegistry.INSTANCE` | `new OrderRuleRegistry()` |
 
 > 命名风格与操作注册表（`OperationRegistry`）一致，见 [操作注册表设计](./operation-registry-design.md)。
@@ -73,11 +73,11 @@ public class OrderRuleRegistry extends BrokenRuleRegistry {
 ### 4.3 参数化消息
 
 ```java
-public static final MessageCode AMOUNT_RANGE =
-        MessageCode.of("AMOUNT_RANGE", "订单金额必须在 %s ~ %s 之间");
+public static final MessageCode ORDER_AMOUNT_RANGE =
+        MessageCode.of("ORDER_AMOUNT_RANGE", "订单金额必须在 %s ~ %s 之间");
 
 // 聚合根内：addParamBrokenRule(MessageCode, 参数, 是否自动格式化)
-addParamBrokenRule(OrderRuleRegistry.AMOUNT_RANGE, new Object[]{min, max}, true);
+addParamBrokenRule(OrderRuleRegistry.ORDER_AMOUNT_RANGE, new Object[]{min, max}, true);
 ```
 
 ### 4.4 聚合根接入

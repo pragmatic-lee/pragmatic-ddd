@@ -63,7 +63,7 @@ public class Order extends AggregateRoot<Long> {
 
     private String customerName;
     private long amount;
-    private String status;
+    private String status;            // 示例为简化用 String；正式建模用 IEnumValue 枚举值对象（见 enum-value.md）
 
     public Order(Long id, String customerName, long amount) {
         this.setEntityId(id);
@@ -162,10 +162,17 @@ public class OrderCancelledEvent extends BaseDomainEvent {
 ## 5. 定义仓储
 
 ```java
-// 仓储实现：继承 AbstractRepository（不要直接 implements IRepository 覆写 insert/update）
-// AbstractRepository 在 insert/update/remove 前统一触发 triggerDataSyncHook，
-// 聚合自身的异构同步事件由此产生；直接覆写 insert/update 会绕过钩子导致副本无事件。
-public class OrderRepository extends AbstractRepository<Long, Order> {
+// 仓储分三层：领域层端口（注入用）→ 领域层抽象基类（触发钩子）→ 基础设施层实现
+public interface IOrderRepository extends IRepository<Long, Order> {
+}
+
+// 领域层抽象基类：统一触发 triggerDataSyncHook，子类只写 doXxx
+public abstract class AbstractOrderRepository extends AbstractRepository<Long, Order>
+        implements IOrderRepository {
+}
+
+// 基础设施层实现：不要直接 implements IRepository 覆写 insert/update
+public class OrderRepository extends AbstractOrderRepository {
 
     @Override
     protected void doInsert(Order order) { /* INSERT ... */ }
@@ -181,7 +188,7 @@ public class OrderRepository extends AbstractRepository<Long, Order> {
 }
 ```
 
-> `IRepository.save()`（新增 / 更新 / 删除路由）与 `findById` / `existsById` 等是接口默认方法，无需覆写；只实现 `doInsert` / `doUpdate` / `doRemove` / `findById`。详见 [仓储写操作](../core/repository-write.md)。
+> `IRepository.save()`（新增 / 更新 / 删除路由）、`existsById`、`currentVersion` 是默认方法；**必须实现** `findById`，并通过 `doInsert` / `doUpdate` / `doRemove` 实现真实落库（不要覆写 `insert` / `update` / `remove` / `save`，否则绕过 `triggerDataSyncHook` 导致副本无事件）。应用层注入领域端口 `IOrderRepository`，不注入实现类 `OrderRepository`。详见 [仓储写操作](../core/repository-write.md)、[仓储设计原则](../best-practices/repository-design.md)。
 
 ## 6. 执行命令
 
@@ -196,11 +203,12 @@ eventManager.start();
 // 事务抽象：把聚合落库绑定到数据库事务，单聚合多表整体原子
 // 注意：SpringTransactionOperations 位于 pragmatic-ddd-spring-boot 模块，由 Spring 容器提供
 // （platformTransactionManager 即 Spring 的 PlatformTransactionManager Bean）。
-// 只用 core 的非 Spring 场景改用 core 自带的事务抽象，或引入 starter 让自动装配就位（见 §1 tip）。
+// 仅用 core 的非 Spring 场景需自行实现 TransactionOperations（core 只有 SPI）；
+// 或引入 starter 让自动装配就位（见 §1 tip）。
 TransactionOperations txOps = new SpringTransactionOperations(platformTransactionManager);
 
 CommandExecutor executor = new CommandExecutor(eventManager, txOps);
-OrderRepository repository = new OrderRepository();
+IOrderRepository repository = new OrderRepository();   // 注入领域端口，不注入基础设施实现
 OrderRule rule = new OrderRule();
 
 // 3. 执行：领域逻辑 → 规则校验 → 同事务落库 → 提交后发布事件 → 清空

@@ -9,7 +9,7 @@
 本模式与写模型的边界：
 
 - **规则容器只声明不变量**，不在业务方法（如 `order.place()`）内联校验逻辑；校验由 `EntityRule` 统一触发。
-- **规则只校验聚合自身**，不发起跨聚合、跨服务的调用。需要外部数据时，通过构造器注入领域服务契约，由调用方提供实现。
+- **规则只校验聚合自身**，不发起跨聚合、跨服务的调用。需要外部数据时，通过构造器注入领域服务契约，由调用方提供实现；如需新旧对比（`supplyOldEntity`）、可再注入**本聚合仓储** `I{Agg}Repository` 读取旧快照（这正是规则容器唯一允许注入仓储的用途，不要注入其他聚合的仓储）。
 - 规则容器是**无状态**的，不持有 per-call 可变状态，可作为单例在多线程下安全共享。
 
 ::: tip
@@ -108,10 +108,13 @@ public interface IOrderCustomerPermissionService extends IDomainService {
 public class OrderRule extends EntityRule<Order> {
 
     private final IOrderCustomerPermissionService customerPermissionService;
+    private final IOrderRepository orderRepository;   // 仅用于 supplyOldEntity 旧快照
 
-    public OrderRule(IOrderCustomerPermissionService customerPermissionService) {
+    public OrderRule(IOrderCustomerPermissionService customerPermissionService,
+                     IOrderRepository orderRepository) {
         super();
         this.customerPermissionService = customerPermissionService;
+        this.orderRepository = orderRepository;
         this.init();                       // 首次注册（框架 reset() 时也会调 init() 重建）
     }
 
@@ -138,11 +141,26 @@ public class OrderRule extends EntityRule<Order> {
                         : ActiveStatus.INACTIVE));
     }
 
+    @Override
+    protected boolean requireOldEntity() {
+        return true;
+    }
+
+    @Override
+    protected Order supplyOldEntity(Order currentModel) {
+        if (currentModel.getEntityId() == null) {
+            return null;
+        }
+        return this.orderRepository.findById(currentModel.getEntityId());
+    }
+
     private RuleCheckResult verifyCustomer(Customer customer) {
         return this.customerPermissionService.verifyOrderCreatePermission(customer);
     }
 }
 ```
+
+> 构造器注入**领域服务契约 + 本聚合仓储**（仓储仅供 `supplyOldEntity` 读取旧快照；没有新旧对比规则时可省略仓储参数）。不要注入其他聚合的仓储或 RPC。
 
 编写规则的三条规则：
 
@@ -299,7 +317,7 @@ if (!order.satisfiesRule(orderRule)) {
 |--------|------|---------|
 | 注册表类写成包级私有 | `static MessageCode` 反射注册失败，描述文本变空白 | 注册表类必须 `public` |
 | 业务方法内联 `if (!amount > 0) throw ...` | 不变量散落、难以统一收集与复用 | 不变量集中到 `OrderRule.init()` |
-| 规则容器里直接 `@Autowired` 仓储 / RPC | 规则容器承担跨聚合调用，破坏一致性边界 | 经构造器注入领域服务契约，由应用层实现 |
+| 规则容器里直接 `@Autowired` 其他聚合仓储 / RPC | 规则容器承担跨聚合调用，破坏一致性边界 | 经构造器注入领域服务契约，由应用层实现（本聚合仓储仅可按需注入用于 `supplyOldEntity`） |
 | 激活条件写在被注入的契约实现里 | 丢失框架原生开关能力，且条件与规则元数据分离 | 在 `addRule(..., IActiveRuleCondition)` 声明 |
 | 同一注册表内 `localCode` 重复 | 后者覆盖前者，码与描述错位 | 每个不变量码唯一 |
 | 收集违反后不调用抛异常方法 | 校验通过却未中断，脏数据被持久化 | 收集后显式 `throwBrokenRule*Exception()` |

@@ -247,9 +247,9 @@ public class Order extends AggregateRoot<Long> {
     public void cancel() {
         this.status = "CANCELLED";
         this.markModified();
-        this.getNewVersion();
         this.recordOperation(OrderOperationRegistry.CANCEL);  // 记录因果操作
         this.collectEvent(new OrderCancelledEvent(...));       // 事件的 operationCode 自动取 "CANCEL"
+        // 版本由 collectEvent 内部回填（getNewVersion()），业务方法不要手动调用
     }
 }
 ```
@@ -279,39 +279,25 @@ protected OperationRegistry operationRegistry() {
 
 #### 场景 A — 规则激活条件（领域层）
 
-在 `IRule` / `EntityRule` 实现里，依据本次记录的操作决定是否激活某条规则。例如仅当本次触发过 `CANCEL` 时才校验取消原因必填：
+在规则容器 `OrderRule.init()` 的 `addRule` 里，用 `IActiveRuleCondition` 依据本次记录的操作决定是否激活某条规则（不要把激活条件写进独立的规则实现类）。例如仅当本次触发过 `CANCEL` 时才校验取消原因必填：
 
 ```java
-public class CancelReasonRequiredRule implements IRule<Order> {
-
-    private final Order order;
-
-    public CancelReasonRequiredRule(Order order) {
-        this.order = order;
-    }
-
-    @Override
-    public boolean satisfiesRule(Order order) {
-        // 激活条件：仅当本次记录的是 CANCEL 才校验
-        if (!order.hasOperation(OrderOperationRegistry.CANCEL)) {
-            return true;  // 非取消则不激活本规则
-        }
-        return order.getCancelReason() != null;
-    }
-}
+this.addRule(
+        EntityRule.of(order -> RuleCheckResult.of(order.getCancelReason() != null)),
+        OrderRuleRegistry.ORDER_CANCEL_REASON_REQUIRED,
+        IActiveRuleCondition.of(order ->
+                order.hasOperation(OrderOperationRegistry.CANCEL)
+                        ? ActiveStatus.ACTIVE
+                        : ActiveStatus.INACTIVE));
 ```
 
 #### 场景 B — 持久化时按因果操作细化更新（基础设施层）
 
-仓储 `save()` 时，根据聚合根记录的因果操作，选择不同的更新策略（不同业务操作更新不同字段），避免全字段 `UPDATE` 覆盖并发修改的无关字段：
+仓储的 `doUpdate` 内，根据聚合根记录的因果操作，选择不同的更新策略（不同业务操作更新不同字段），避免全字段 `UPDATE` 覆盖并发修改的无关字段（`doUpdate` 由 `AbstractRepository.update` 调用，不要覆写 `save`/`update`）：
 
 ```java
-public void save(Order order) {
-    if (order.hasOperation(OperationRegistry.NEW)) {
-        // 新建：全量插入
-        orderMapper.insert(order);
-        return;
-    }
+@Override
+protected void doUpdate(Order order) {
     if (order.hasOperation(OrderOperationRegistry.PAY)) {
         // 支付场景：仅更新金额相关字段 + 状态，不动物流信息
         orderMapper.updatePaymentColumns(order);   // 如 paid_amount / status / paid_at

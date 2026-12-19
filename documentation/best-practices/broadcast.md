@@ -31,7 +31,7 @@ domain/order/                      领域层（定义消息体 / 信封，仍属
     └── OrderBroadcastEnvelope.java      继承 AggregateMessageEnvelope<OrderPayload>
 
 infrastructure/broadcast/order/    基础设施层（订阅者实现与装配；类型优先，不按聚合为第一级）
-└── OrderBroadcastSubscriber.java        继承 AbstractBroadcastSubscriber
+└── OrderCreatedBroadcastSubscriber.java 继承 AbstractBroadcastSubscriber
 ```
 
 > 信封与消息体落在领域层（它们是领域对外表达的语义），订阅者实现与 `registerSubscriber` 装配落在基础设施层 `infrastructure/broadcast/{agg}/`（与 `infrastructure/dependency/{agg}/` 同属"类型优先"的落法，见 [聚合目录落地骨架 §3.1](./aggregate-structure.md)）。
@@ -42,8 +42,8 @@ infrastructure/broadcast/order/    基础设施层（订阅者实现与装配；
 | --- | --- | --- |
 | 消息体类型 | `{聚合}Payload` | `OrderPayload` |
 | 信封子类 | `{聚合}BroadcastEnvelope extends AggregateMessageEnvelope<P>` | `OrderBroadcastEnvelope` |
-| 订阅者子类 | `{聚合}BroadcastSubscriber extends AbstractBroadcastSubscriber<T,P>` | `OrderBroadcastSubscriber` |
-| 订阅者注册码 | kebab-case 小写短语，语义唯一 | `order-broadcast` |
+| 订阅者子类 | `{聚合}{动作}BroadcastSubscriber extends AbstractBroadcastSubscriber<T,P>`（一业务动作一订阅者） | `OrderCreatedBroadcastSubscriber` |
+| 订阅者注册码 | kebab-case `{动作}-on-{触发事件}`，语义唯一 | `broadcast-on-order-created` |
 | 对外 topic | 我方定义的对外广播端口（稳定、语义化、带版本意识） | `order-events-v1` |
 | 发送方编码 `senderCode` | kebab-case，用于日志 / 追踪 | `order-broadcast` |
 
@@ -92,13 +92,13 @@ public class OrderBroadcastEnvelope extends AggregateMessageEnvelope<OrderPayloa
 订阅者继承 `AbstractBroadcastSubscriber<T,P>`，实现三个抽象成员：订阅哪个领域事件、如何构建 payload、如何包装信封。`handleEvent` 由基类实现（自动：buildPayload → wrap → 序列化 → send）。
 
 ```java
-public class OrderBroadcastSubscriber
+public class OrderCreatedBroadcastSubscriber
         extends AbstractBroadcastSubscriber<OrderCreatedEvent, OrderPayload> {
 
-    public OrderBroadcastSubscriber(IBroadcastMessenger messenger,
-                                    IEventSerializer serializer) {
+    public OrderCreatedBroadcastSubscriber(IBroadcastMessenger messenger,
+                                           IEventSerializer serializer) {
         super(messenger, serializer,
-              "order-events-v1",   // 对接方订阅的对外 topic（我方定义）
+              "order-events-v1",   // 我方定义的公共对外 topic（对接方订阅它）
               "order-broadcast");  // 发送方编码，映射为 MQ keys
     }
 
@@ -131,17 +131,19 @@ public class OrderBroadcastSubscriber
 public class OrderBroadcastConfig {
 
     public OrderBroadcastConfig(IEventRegistry eventRegistry,
-                                OrderBroadcastSubscriber orderBroadcastSubscriber) {
+                                OrderCreatedBroadcastSubscriber orderCreatedBroadcastSubscriber) {
         // 注册到事件管理器：框架不扫描 @Component，漏注册则事件发布后静默不触发
         eventRegistry.registerSubscriber(
-                "order-broadcast",
+                "broadcast-on-order-created",
                 OrderCreatedEvent.class,
-                orderBroadcastSubscriber);
+                orderCreatedBroadcastSubscriber);
     }
 }
 ```
 
-> ⚠️ **必须显式注册**：广播订阅者同样经 `IEventRegistry.registerSubscriber(...)` 绑定（框架**不扫描** `@Component` 的 `IHandle` 实现，见 [事件订阅领域服务落地模式 §5.1](./event-subscriber-pattern.md)）；只在配置类里 `@Bean` 声明而不注册，事件发布后广播订阅者**不会触发**、无日志无异常。推荐把注册与普通事件订阅统一放进 `{Agg}EventSubscriberRegistry`。
+> ⚠️ **必须显式注册**：广播订阅者同样经 `IEventRegistry.registerSubscriber(...)` 绑定（框架**不扫描** `@Component` 的 `IHandle` 实现，见 [事件订阅领域服务落地模式 §5.1](./event-subscriber-pattern.md)）；只在配置类里 `@Bean` 声明而不注册，事件发布后广播订阅者**不会触发**、无日志无异常。
+>
+> **注册归属**：广播订阅者是基础设施层的类（`infrastructure/broadcast/{agg}/`），其注册放在**广播装配**（`infrastructure/broadcast/{agg}/` 下的 `@Configuration`）里，**不要**塞进 `{Agg}EventSubscriberRegistry`——后者只登记本聚合 `application/{agg}/service/` 的领域事件订阅者（见 [事件订阅领域服务落地模式 §2.1](./event-subscriber-pattern.md)）。
 >
 > 一个聚合的多个广播订阅者复用同一个 `IBroadcastMessenger` 实例（无状态薄封装），topic 各自稳定。
 
@@ -173,7 +175,7 @@ IBroadcastMessenger messenger = new RocketBroadcastMessenger(producer);
 | 复用内部事件 `ITopicResolver` / topic | 内外链路耦合，破坏边界 | 用我方定义的对外广播端口 topic |
 | 为单个对接方开专属 topic | 退化为点对点，丧失广播意义 | 稳定公共 topic + 对接方独立消费组 |
 | 一个订阅者订阅多类事件 | 职责不清、灰度困难 | 一业务动作一订阅者，用 `causeOperation` 区分 |
-| 只声明广播订阅者 `@Bean` 不注册 | 框架不扫描 `@Component`，事件触发后广播静默不发送 | 在 `{Agg}EventSubscriberRegistry` 里 `registerSubscriber` 显式绑定 |
+| 只声明广播订阅者 `@Bean` 不注册 | 框架不扫描 `@Component`，事件触发后广播静默不发送 | 在广播装配（`infrastructure/broadcast/{agg}/`）里 `registerSubscriber` 显式绑定 |
 | 消息体耦合内部事件结构 | 内部演进击穿对外契约 | payload 作为独立「对外 API」维护，向后兼容 |
 | 未 start 的 Producer 注入 | 发送抛 `BroadcastSendException` | 应用层负责 Producer 生命周期与 `start` |
 | 把幂等 / 乱序处理搬进核心域 | 违背「核心域不耦合外部消费者」 | `messageId` / `version` 去重丢弃由对接方侧负责 |

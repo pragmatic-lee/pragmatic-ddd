@@ -67,7 +67,7 @@ com/yourcompany/{module}/
 | `model/` | 聚合根、实体、值对象、`enums/`、`valueobject/` | `AggregateRoot` | 业务数据与行为载体 |
 | `repository/` | `I{Aggregate}Repository` | `IRepository<ID,T>` | 写模型持久化契约（仅接口） |
 | `projection/` | `{Agg}Projection`（sealed 基类）、具体投影、`I{Agg}{Store}Source`（源端口）、`query/` 条件族 | `IAggregateProjection`、`IProjectionByIdSearcher` / `IOneQuerySearcher` / `IListQuerySearcher` / `IPagedQuerySearcher` | 读模型视图 + 源端口 + 查询条件族。源端口按需 `extends` 查询族，声明「这份副本能被怎么查」；**对账能力由源实现 `IReadModelReplica`，不另下沉领域接口** |
-| `rule/` | `{Agg}EntityRule`、`{Agg}BrokenRuleRegistry` | `EntityRule`、`BrokenRuleRegistry` | 规则表类型（空壳）+ 消息码 |
+| `rule/` | `{Agg}Rule`、`{Agg}RuleRegistry` | `EntityRule`、`BrokenRuleRegistry` | 规则容器（`extends EntityRule`，规则在 `public init()` 中注册）+ 消息码注册表 |
 | `event/` | `{Agg}{Action}Event` | `IDomainEvent` | 领域业务事实（事件定义） |
 | `dependency/` | `I{External}Dependency` | `@ExternalDependency` | **仅声明**本聚合依赖哪些外部目标（聚合 / 系统 / 中间件的端口契约，不写实现）；实现按目标分：同应用内聚合放 `application/{agg}/dependency/`，跨应用边界放 `infrastructure/dependency/{agg}/`（见[外部依赖声明](../best-practices/dependency-declaration.md) §4.1） |
 | `service/` | `I{Agg}{Ability}` | `@DomainService` | 领域服务接口，四类（见 2.1.3） |
@@ -111,7 +111,7 @@ domain/{agg}/
 │   ├── IOrderIdGenerator.java      # @DomainService(CAPABILITY_PROVIDER)
 │   ├── IOrderItemAmountRule.java   # @DomainService(BUSINESS_RULE)
 │   ├── IOrderTotalPriceCalculator.java # @DomainService(ATTRIBUTE_CALCULATOR)
-│   └── IOrderCreatedNoticeWarehouse.java # @DomainService(EVENT_SUBSCRIBER)
+│   └── IOrderCreatedNoticeWarehouseHandle.java # @DomainService(EVENT_SUBSCRIBER)
 ├── config/OrderConfiguration.java           # 继承 AbstractConfiguration
 ├── operation/OrderOperationRegistry.java     # 继承 OperationRegistry（static final EntityOperation 常量）
 └── param/                          # 参数对象（命名 *Data，不落 model/）
@@ -200,7 +200,7 @@ application/{agg}/
 │   ├── OrderIdGenerator.java        # 实现 IOrderIdGenerator（CAPABILITY_PROVIDER）
 │   ├── OrderItemAmountRule.java     # 实现 IOrderItemAmountRule（BUSINESS_RULE）
 │   ├── OrderTotalPriceCalculator.java  # 实现 IOrderTotalPriceCalculator（ATTRIBUTE_CALCULATOR）
-│   └── OrderCreatedNoticeWarehouseHandler.java  # 实现 IOrderCreatedNoticeWarehouse（EVENT_SUBSCRIBER）
+│   └── OrderCreatedNoticeWarehouseHandle.java  # 实现 IOrderCreatedNoticeWarehouseHandle（EVENT_SUBSCRIBER）
 ├── factory/OrderFactory.java
 ├── updater/OrderCancelUpdater.java
 ├── resolver/TotalPriceResolver.java
@@ -301,7 +301,7 @@ infrastructure/
 
 ```java
 // infrastructure/persistent/order/repository/OrderRepository.java
-public class OrderRepository implements IRepository<Long, Order> { ... }
+public class OrderRepository extends AbstractOrderRepository { ... }   // 继承领域基类，非直接 implements IRepository
 
 // 事件管理器由框架集成包提供，引入 pragmatic-ddd-rocketmq 并配置 RocketMqEventManager 即可
 ```

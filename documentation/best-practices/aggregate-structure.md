@@ -31,6 +31,7 @@
 │   ├── service/               #   领域服务实现（注解按 category：EVENT_SUBSCRIBER→@Component，其余→@Service）
 │   ├── action/                #   可补偿动作 ICompensableAction（正向 / 回写 / 补偿三元组）
 │   ├── compensation/          #   兜底处理器 ICompensationHandler（durable 模式）
+│   ├── dependency/            #   同应用内其他聚合的 IDependency 实现（桥接对方应用服务）
 │   └── subscriber/            #   事件订阅登记
 ├── domain/{agg}/              # Domain：业务原子零件与契约（无 acl/ 包）
 │   ├── model/                 #   聚合根 / 实体 / 值对象（含 enums/ valueobject/）
@@ -74,7 +75,8 @@
 | `application/{agg}/factory` + `updater` + `resolver` | 聚合装配 / 修改 / 适配 | [领域服务落地模式](./domain-service.md) · [应用层落地模式](./application-collaboration.md) |
 | `application/{agg}/service` | 领域服务实现 | [领域服务落地模式](./domain-service.md) |
 | `application/{agg}/action` + `compensation` | 可补偿动作 / 兜底处理器 | [应用层落地模式](./application-collaboration.md) |
-| `application/{agg}/subscriber` | 事件订阅登记 | [投影读模型代码落地指南](./projection-design.md) · [RocketMQ 配置设计原则](./rocketmq-config.md) |
+| `application/{agg}/dependency` | 同应用内聚合的 `IDependency` 实现 | [外部依赖声明落地模式](./dependency-declaration.md) |
+| `application/{agg}/subscriber` | 事件订阅登记 | [事件订阅领域服务落地模式](./event-subscriber-pattern.md) · [对外广播落地模式](./broadcast.md) · [投影读模型代码落地指南](./projection-design.md) |
 | `infrastructure/persistent/{agg}/repository` | 仓储实现 | [仓储设计原则](./repository-design.md) · [MyBatis 配置设计原则](./mybatis-config.md) |
 | `infrastructure/persistent/{agg}/projection` | 投影器 / 物化器 | [投影读模型代码落地指南](./projection-design.md) · [Elasticsearch 配置设计原则](./elasticsearch-config.md) |
 | `infrastructure/config`（通用）+ `config/{agg}/` | Bean 装配 | [MySQL](./mysql-config.md) · [MyBatis](./mybatis-config.md) · [Elasticsearch](./elasticsearch-config.md) · [RocketMQ](./rocketmq-config.md) · [Outbox](./outbox-config.md) |
@@ -99,7 +101,7 @@
 | 领域服务契约 | `extends IDomainService` | `domain/{agg}/service/` | `application/` |
 | 属性计算契约 | `extends IDomainService` 且命名 `{Agg}{Prop}Calculator` | `domain/{agg}/calculator/` | `service/` |
 | 仓储抽象 | `extends AbstractRepository<ID, T>` | `domain/{agg}/repository/` | — |
-| 投影契约 | `I{Agg}{Store}Source` / `{Agg}{View}Projection` | `domain/{agg}/projection/` | `infrastructure/` |
+| 投影契约 | `I{Agg}{Store}Source` / `I{Agg}{View}Projection` | `domain/{agg}/projection/` | `infrastructure/` |
 | 应用层 Input | `@Data`，命名 `{Action}{Agg}Input`，位于 `application/` 下 | `application/{agg}/input/` | 即使实现 `IParamObject` 也不入 `domain/` |
 | 应用写服务 | `extends AbstractApplicationService` 且 `implements ICommandApplicationService` | `application/{agg}/` | `service/` |
 | 应用读服务 | `implements IQueryApplicationService`（无基类） | `application/{agg}/` | `service/` |

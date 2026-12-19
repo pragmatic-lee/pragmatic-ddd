@@ -41,7 +41,7 @@ application/order/
 
 | 分类 | 领域层接口（`I` 开头） | 应用层实现（去 `I`） | 示例 |
 | --- | --- | --- | --- |
-| 事件订阅 | `I{事件}{业务意图}Handle/Sender` | `{事件}{业务意图}Handler` | `IOrderDataSyncEsProjectionHandle` |
+| 事件订阅 | `I{事件}{业务意图}Handle` | 接口名去 `I`：`{事件}{业务意图}Handle` | `IOrderDataSyncEsProjectionHandle` |
 | 校验规则 | `I{业务对象}{规则意图}Service` | 接口名去 `I` | `IOrderCustomerPermissionService` |
 | 属性计算 | `I{结果}Calculator` | 接口名去 `I` | `IOrderTotalAmountCalculator` |
 | 能力供给 | `I{产物}Generator/Provider` | 接口名去 `I` | `IOrderIdGenerator` |
@@ -79,13 +79,13 @@ application/order/
 
 ### 5.2 业务规则（BUSINESS_RULE）——见 [聚合业务规则（OrderRule 范式）](./order-rule-pattern.md)
 
-外部校验契约（如 `IOrderCustomerPermissionService`）属于本类：接口方法返回 `RuleCheckResult`，标注 `@DomainService(category = BUSINESS_RULE)`，实现放应用/基础设施层，经构造器注入规则容器 `OrderRule`。完整的「契约注入 → 规则容器 → 触发」落地见 [聚合业务规则（OrderRule 范式）](./order-rule-pattern.md)。
+外部校验契约（如 `IOrderCustomerPermissionService`）属于本类：接口方法返回 `RuleCheckResult`，标注 `@DomainService(category = BUSINESS_RULE)`，由**应用层**提供实现，经构造器注入规则容器 `OrderRule`。完整的「契约注入 → 规则容器 → 触发」落地见 [聚合业务规则（OrderRule 范式）](./order-rule-pattern.md)。
 
 ### 5.3 事件订阅（EVENT_SUBSCRIBER）——见 [事件订阅领域服务落地模式](./event-subscriber-pattern.md)
 
 `IOrderDataSyncEsProjectionHandle extends IDomainService, IHandle<OrderDataSyncEvent>` 即本类：继承 `IHandle<T>` 声明关注事件与 `handleEvent`，标注 `@DomainService(category = EVENT_SUBSCRIBER)`。
 
-契约声明、三类订阅者实现形态（外部系统联动 / 读模型副本物化）、`OrderEventSubscriberRegistry` 显式注册绑定与全部避坑点见 [事件订阅领域服务落地模式](./event-subscriber-pattern.md)。读模型副本的投影 / 物化 / 对账构件落地见 [投影读模型代码落地指南](./projection-design.md)。
+契约声明、**两类**订阅者实现形态（外部系统联动 / 读模型副本物化）、`OrderEventSubscriberRegistry` 显式注册绑定与全部避坑点见 [事件订阅领域服务落地模式](./event-subscriber-pattern.md)。读模型副本的投影 / 物化 / 对账构件落地见 [投影读模型代码落地指南](./projection-design.md)。
 
 ### 5.4 属性计算（ATTRIBUTE_CALCULATOR）——完整落地
 

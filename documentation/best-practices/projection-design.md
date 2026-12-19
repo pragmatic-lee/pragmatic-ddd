@@ -1329,10 +1329,10 @@ public class OrderRedisCacheHandle implements IOrderRedisCacheHandle {
 @Component
 public class OrderDataSyncEsProjectionHandle implements IOrderDataSyncEsProjectionHandle {
 
-    private final OrderRepository orderRepository;
+    private final IOrderRepository orderRepository;
     private final OrderEsSource esSource;
 
-    public OrderDataSyncEsProjectionHandle(OrderRepository orderRepository, OrderEsSource esSource) {
+    public OrderDataSyncEsProjectionHandle(IOrderRepository orderRepository, OrderEsSource esSource) {
         this.orderRepository = orderRepository;
         this.esSource = esSource;
     }

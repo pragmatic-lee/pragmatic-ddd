@@ -228,7 +228,7 @@ RuntimeException
 ### 4.3 捕获与处理规范
 
 - `catch (IllegalArgumentException e)` 处理 ID 缺失等契约违例；删除不存在聚合的行为由 `doRemove` 实现决定，不在框架内统一。
-- 乐观锁冲突捕获持久化层运行时异常后重试（重新 `findById` → 重放命令）。**约定**：项目侧在 `doUpdate` 中把「0 行命中」转换为自定义的 `OptimisticLockConflictException`（继承 `PragmaticException` 或 `RuntimeException`，框架不内置该异常），调用方统一 `catch (OptimisticLockConflictException e)` 重试，避免捕获过宽吞掉其它异常。
+- 乐观锁冲突捕获持久化层运行时异常后重试（重新 `findById` → 重放命令）。**约定**：`doUpdate` 命中 0 行时抛 `org.springframework.dao.OptimisticLockingFailureException`（示例工程即此 `catch`）；框架不内置该异常，若不用 Spring 则项目自定义同类运行时异常，调用方统一捕获后重试，避免捕获过宽吞掉其它异常。
 - 读模型对账链路中的一致性相关异常（STALE / ORPHAN 补救失败）定义在[投影读模型](./projection-read.md)的 `reconciliation` 子包，不在写模型职责内。
 
 ## 5. 总结速查
@@ -247,11 +247,11 @@ RuntimeException
 
 | 分层 | 类型 | 命名格式 | 示例 |
 | --- | --- | --- | --- |
-| 仓储接口 | 仓储契约 | `I{聚合名}Repository` | `IOrderRepository` |
-| 仓储接口 | 聚合根 | 继承 `AggregateRoot<ID>` | `Order` |
-| 仓储实现 | 仓储实现 | `{聚合名}{集成模块}Repository` | `OrderMybatisRepository` |
-| 仓储实现 | 抽象持久化方法 | `do{Insert\|Update\|Remove}`（`protected abstract`） | `doInsert` / `doUpdate` / `doRemove` |
-| 版本字段 | 乐观锁版本 | `oldVersion` / `newVersion`（基类提供，子类不重定义） | — |
+| 领域层 | 仓储契约 | `I{聚合名}Repository` | `IOrderRepository` |
+| 领域层 | 聚合根 | 继承 `AggregateRoot<ID>` | `Order` |
+| 基础设施层 | 仓储实现 | `{聚合名}Repository`（继承 `Abstract{Agg}Repository`，不加 `Impl` 后缀） | `OrderRepository` |
+| 基础设施层 | 抽象持久化方法 | `do{Insert\|Update\|Remove}`（`protected abstract`） | `doInsert` / `doUpdate` / `doRemove` |
+| 持久化 | 乐观锁版本 | `oldVersion` / `newVersion`（基类提供，子类不重定义） | — |
 
 > ⚠️ **重要约束**：`AbstractRepository` 的 `insert / update / remove` 固定「触发 `triggerDataSyncHook` → 委托 `doXxx`」，子类只实现 `doInsert / doUpdate / doRemove`、不得覆写落库方法；`save` **删除意图优先**（`isEntityDelete()` → `remove`，否则 `isNew()` → `insert`，其余 `update`）；`currentVersion` 无版本返回 `-1`，语义为「写模型无此聚合」，不是异常。
 

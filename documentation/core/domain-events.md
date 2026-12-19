@@ -188,11 +188,11 @@ public void triggerDataSyncHook() {
 ```java
 public class Order extends AggregateRoot<String> {
     public void place() {
-        this.recordOperation(OrderOperations.CREATE);   // 先记录操作
+        this.recordOperation(OrderOperationRegistry.CREATE);   // 先记录操作
         // 业务作用：聚合根只收集"支付完成"这一事实，不关心谁来响应，响应方由应用层订阅决定
-        this.collectEvent(new OrderPlacedEvent(this.getId(), this.orderNo, this.amount));
+        this.collectEvent(new OrderPlacedEvent(this.getEntityId(), this.orderNo, this.amount));
         // 或延迟事件：发布时才拿最新状态
-        this.collectEvent(() -> new OrderPlacedEvent(this.getId(), this.orderNo, this.amount));
+        this.collectEvent(() -> new OrderPlacedEvent(this.getEntityId(), this.orderNo, this.amount));
     }
 }
 ```
@@ -549,7 +549,7 @@ PragmaticException (基类)
 
 | 异常 | 触发场景 | 构造 |
 |------|----------|------|
-| `PublishEventException` | 发布过程失败（如订阅者处理抛错且未被 Task 内部吞掉的场景） | `(String, Throwable)` |
+| `PublishEventException` | 发布 / 投递失败（如 MQ Producer 抛出） | `(String, Throwable)` |
 | `RegisterDomainEventException` | 注册阶段失败 | `(String)` / `(String, Throwable)` |
 | `IllegalArgumentException` | 同事件重复注册别名；业务使用保留别名 `_root_` / `__dispatch__` | `"<alias> is duplication"` / `"'<alias>' 是框架保留别名，业务不得注册"` |
 | `IllegalStateException` | 注册产生循环依赖；扇出根在首个订阅者之后注册；依赖 `__dispatch__` 但未注册扇出根；启动期扇出拓扑被破坏或分发 topic 无法解析 | `"Cyclic dependency detected: ..."` / `"registerFanoutRoot 必须在该事件的第一个订阅者之前调用: ..."` / 拓扑与 topic 相关消息 |
@@ -559,7 +559,7 @@ PragmaticException (基类)
 
 - `Task` 已在本地实现内部捕获订阅者异常并走重试/日志，应用层通常无需捕获单个订阅者错误。
 - 注册阶段异常（`IllegalArgumentException` / `IllegalStateException`）应在启动时 fail-fast，避免带病运行。
-- `PublishEventException` / `RegisterDomainEventException` 均为受检语义的 `RuntimeException` 子类，由调用方按需捕获。
+- `PublishEventException` / `RegisterDomainEventException` 均为 `RuntimeException` 子类；语义上按“需显式处理”对待（由调用方按需捕获），并非编译期受检异常。
 
 ## 总结速查
 

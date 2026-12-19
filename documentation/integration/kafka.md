@@ -11,8 +11,8 @@
 | 类型 | 说明 |
 | --- | --- |
 | `KafkaEventManager` | 实现 core 的 `IEventManager`，负责订阅（拉取消费）与发布 |
-| `KafkaConfig` | 统一配置，绑定 `pragmatic-ddd.event.kafka.*` 前缀 |
-| `KafkaConfiguration` | 配置门面（`context.bind("pragmatic-ddd.event.kafka", KafkaConfig.class)`） |
+| `KafkaProperties` | 统一配置，绑定 `pragmatic-ddd.event.kafka.*` 前缀 |
+| `KafkaConfiguration` | 配置门面（`context.bind("pragmatic-ddd.event.kafka", KafkaProperties.class)`） |
 | `KafkaRedeliverRelay` | 包级私有的回投器，承接延时 topic 与重试 topic 的到期回投 |
 
 与 RocketMQ 实现的差异（选型时关注）：
@@ -53,9 +53,9 @@
 
 ## 2. 核心概念详解
 
-### 2.1 统一配置 KafkaConfig
+### 2.1 统一配置 KafkaProperties
 
-`KafkaConfig` 为 record，绑定 `pragmatic-ddd.event.kafka.*` 前缀，kebab-case 键名；未显式配置的项由 `KafkaConfig.withDefaults(bootstrapServers, group)` 兜底。
+`KafkaProperties` 为 record，绑定 `pragmatic-ddd.event.kafka.*` 前缀，kebab-case 键名；未显式配置的项由 `KafkaProperties.withDefaults(bootstrapServers, group)` 兜底。
 
 **消费与重试**
 
@@ -107,7 +107,7 @@ pragmatic-ddd.event.kafka.batch-budget-ms=30000
 ### 2.2 装配与启停
 
 ```java
-KafkaConfig config = KafkaConfig.withDefaults("127.0.0.1:9092", "order_consumer");
+KafkaProperties config = KafkaProperties.withDefaults("127.0.0.1:9092", "order_consumer");
 IEventManager manager = KafkaEventManager.builder(config, topicResolver)
         .serializer(new KafkaEventSerializer())
         .metrics(eventMetrics)          // 可选，默认 NoOpEventMetrics

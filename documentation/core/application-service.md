@@ -92,7 +92,7 @@ eventManager.start();
 TransactionOperations txOps = new SpringTransactionOperations(platformTransactionManager);
 
 CommandExecutor executor = new CommandExecutor(eventManager, txOps);
-OrderRepository repository = new OrderRepository();
+IOrderRepository repository = new OrderRepository();   // 注入领域端口，实现由组合根装配
 OrderRule rule = new OrderRule();
 
 Order order = new Order(1L, "张三", 100);
@@ -147,7 +147,7 @@ try (IUnitOfWork uow = new UnitOfWork(eventManager, txOps)) {
 
 > ⚠️ **事务是必填项：** `UnitOfWork` 构造器必须显式注入事务抽象 `TransactionOperations`。无事务场景（如单测、纯本地事件）须显式传入 `NoOpTransactionOperations`，不能依赖默认。`OutboxUnitOfWork` 与 `UnitOfWork` 均共享基类同一事务边界。
 
-`UnitOfWork` 实现 `AutoCloseable`：未提交时 `close()` 自动清空各条目事件，防止内存泄漏；`commit()` 与 `tryCommit()` 均幂等保护，重复调用抛 `IllegalStateException`。
+`UnitOfWork` 实现 `AutoCloseable`：未提交时 `close()` 自动清空各条目事件，防止内存泄漏；`commit()` 与 `tryCommit()` 为**一次性消费**，重复调用抛 `UnitOfWorkStateException`（继承 `PragmaticException`）。
 
 阶段一或阶段二失败时（规则违反、落库异常），`committed` 保持 `false`，`close()` 仍会清理暂存事件；仅阶段三发布失败时 `committed` 已为 `true`，不清理，由 `OutboxRelay` 兜底补偿。
 
@@ -166,13 +166,13 @@ DryRunResult result = unitOfWork.tryCommit();   // 零副作用，返回聚合�
 ```java
 public class OrderApplicationService extends AbstractApplicationService {
 
-    private final OrderRepository orderRepository;
+    private final IOrderRepository orderRepository;   // 注入领域端口，不注入基础设施具体实现
     private final OrderRule orderRule;
 
     public OrderApplicationService(IEventManager eventManager,
                                    ICommandExecutor commandExecutor,
                                    Supplier<IUnitOfWork> unitOfWorkFactory,
-                                   OrderRepository orderRepository,
+                                   IOrderRepository orderRepository,
                                    OrderRule orderRule) {
         super(eventManager, commandExecutor, unitOfWorkFactory);  // 显式声明执行器与工厂语义
         this.orderRepository = orderRepository;
@@ -255,10 +255,10 @@ public interface IQueryApplicationService { }      // 查询服务（读操作�
 读写分离标记，配合仓储的 `IRepository`（写）与 `IAggregateProjection`（读）实现读写分离：
 
 ```java
-public class OrderCommandService extends AbstractApplicationService
+public class OrderWriteService extends AbstractApplicationService
         implements ICommandApplicationService { /* 写操作 */ }
 
-public class OrderQueryService implements IQueryApplicationService { /* 读操作 */ }
+public class OrderReadService implements IQueryApplicationService { /* 读操作 */ }
 ```
 
 ### 2.6 可补偿命令执行器（分布式事务补偿）
@@ -379,7 +379,7 @@ public class OrderWriteService extends AbstractApplicationService implements ICo
     /** 下单：建聚合（聚合声明库存预占需求）→ 框架执行外部动作并兜底补偿 → 校验落库发事件。 */
     public Order placeOrder(CreateOrderInput input) {
         Order order = orderFactory.create(input);
-        return compensableExecutor.execute(order, orderRule, orderRepository, t -> {});
+        return compensableExecutor.execute(order, orderRule, orderRepository, Order::place);   // 领域逻辑内 requireExternal
     }
 }
 ```
@@ -467,7 +467,7 @@ relay.start();   // 启动周期性轮询（scheduleAtFixedRate）
 | --- | --- | --- |
 | 规则校验未通过 | `RuleException`（经 `throwBrokenRuleException`） | `CommandExecutor`/`UnitOfWork` 提交时中断 |
 | 试跑中规则失败 | 转译为 `DryRunResult.reject`，**不抛异常** | 仅 `ICommandExecutor.tryExecute` / `IUnitOfWork.tryCommit` |
-| 工作单元重复提交/试跑 | `IllegalStateException` | `commit()` / `tryCommit()` 幂等保护 |
+| 工作单元重复提交/试跑 | `UnitOfWorkStateException`（继承 `PragmaticException`） | `commit()` / `tryCommit()` 一次性消费，重复调用 fail-fast |
 | Outbox 兜底失败超限 | `OutboxRelay` 标记 `FAILED` | 死信，不抛异常，需独立监控 |
 
 > **重要约束**：试跑（Dry-run）**仅将规则类异常**转译为未通过结论；领域逻辑中抛出的非规则异常（如空指针、基础设施异常）仍照常上抛，不会被吞掉。
@@ -499,8 +499,8 @@ relay.start();   // 启动周期性轮询（scheduleAtFixedRate）
 | 命令执行器接口/类 | `ICommandExecutor` / `{语义}CommandExecutor` | `ICommandExecutor`、`CommandExecutor` |
 | 工作单元接口/类 | `IUnitOfWork` / `{语义}UnitOfWork` | `IUnitOfWork`、`UnitOfWork`、`OutboxUnitOfWork` |
 | 应用服务基类 | `Abstract{层}Service` | `AbstractApplicationService` |
-| 命令服务类 | `{聚合}CommandService implements ICommandApplicationService` | `OrderCommandService` |
-| 查询服务类 | `{聚合}QueryService implements IQueryApplicationService` | `OrderQueryService` |
+| 命令服务类 | `{聚合}WriteService implements ICommandApplicationService` | `OrderWriteService` |
+| 查询服务类 | `{聚合}ReadService implements IQueryApplicationService` | `OrderReadService` |
 | 语义方法 | `execute` / `tryExecute` / `beginUnitOfWork` / `commit` / `tryCommit` | 基类已定义，子类按需派生 `cancelOrder` |
 | 实体工厂 | `{聚合}Factory implements EntityFactory<T,C>` | `OrderFactory` |
 | 实体更新器 | `{聚合}Updater implements EntityUpdater<T,C>`（方法 `apply`） | `OrderUpdater` |
@@ -512,7 +512,7 @@ relay.start();   // 启动周期性轮询（scheduleAtFixedRate）
 | 外部需求 | `{语义}Requirement implements IExternalRequirement`（record，`code()` 稳定） | `ReserveInventoryRequirement` |
 | 试跑结果 | `DryRunResult`（`pass()` / `reject(...)`） | `DryRunResult` |
 
-> ⚠️ **重要约束**：`EntityUpdater` 的方法名为 `apply`（非 `update`）；`IEntityPropertyResolver` 的创建场景便捷方法为 `resolve(C)`。命名误用将导致编译失败。Outbox 配置键统一以 `outbox` 为前缀（`outbox.poll-interval` / `outbox.grace` / `outbox.batch-size` / `outbox.max-attempts`），由 `OutboxRelayConfig.bind` 绑定。`ICompensationHandler.actionName()` 必须等于对应 `IExternalRequirement.code()`，二者靠该字符串跨进程路由，不得由类名推导。
+> ⚠️ **重要约束**：`EntityUpdater` 的方法名为 `apply`（非 `update`）；`IEntityPropertyResolver` 的创建场景便捷方法为 `resolve(C)`。命名误用将导致编译失败。Outbox 配置键在模块层以 `outbox` 为前缀（`outbox.poll-interval` / `outbox.grace` / `outbox.batch-size` / `outbox.max-attempts`，由 `OutboxRelayConfig.bind` 绑定）；经 Spring Boot Starter 启动时统一加 `pragmatic-ddd.` 前缀（`pragmatic-ddd.outbox.*`，见 [配置项参考](../reference/configuration.md)）。`ICompensationHandler.actionName()` 必须等于对应 `IExternalRequirement.code()`，二者靠该字符串跨进程路由，不得由类名推导。
 
 **下一步阅读**
 

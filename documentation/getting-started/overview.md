@@ -27,11 +27,12 @@ Pragmatic DDD 是一个务实可落地的领域驱动设计（DDD）框架，把
 
 | 模块 | 状态 | 职责 |
 | --- | --- | --- |
+| `pragmatic-ddd-parent` | ✅ 成熟 | 父 POM：统一依赖与插件版本管理 |
 | `pragmatic-ddd-core` | ✅ 成熟 | 核心库：实体、聚合根、规则、事件、仓储、应用服务、操作追踪、变更追踪、号段 ID |
 | `pragmatic-ddd-mybatis` | ✅ 成熟 | MyBatis 集成：枚举/JSON/集合 TypeHandler、Outbox 落库、号段 ID 生成器 |
 | `pragmatic-ddd-rocketmq` | ✅ 成熟 | RocketMQ 事件基础设施（Remoting 4.x + gRPC 5.x 双协议） |
 | `pragmatic-ddd-kafka` | ✅ 可用 | Kafka 事件基础设施（重试 / 死信 / 延迟 topic 策略） |
-| `pragmatic-ddd-spring-boot` | ✅ 可用 | Spring Boot Starter：桥接适配器 + 8 个自动配置 + 就绪后生命周期，详见 [Spring Boot Starter 集成](/integration/spring-boot) |
+| `pragmatic-ddd-spring-boot` | ✅ 可用 | Spring Boot Starter：桥接适配器 + 12 个自动配置 + 就绪后生命周期，详见 [Spring Boot Starter 集成](/integration/spring-boot) |
 | `pragmatic-ddd-bom` | ✅ 成熟 | BOM，统一版本管理 |
 
 ## 4. 核心概念层级
@@ -71,7 +72,7 @@ AggregateMessageEnvelope<P>   广播信封（元数据 + payload）
   ├─ 1. 执行聚合根业务方法  → 修改状态、recordOperation、collectEvent
   ├─ 2. 规则校验           → aggregateRoot.satisfiesRule(entityRule)
   ├─ 3. 持久化            → repository.save(aggregateRoot)
-  ├─ 4. 发布事件           → eventManager.publish(domainEvents)
+  ├─ 4. 发布事件           → eventManager.publishList(domainEvents)
   └─ 5. 清空工作单元        → clearWorkUnitState()
 ```
 

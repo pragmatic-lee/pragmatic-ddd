@@ -16,7 +16,7 @@
 | 抽象类 | `AbstractEntity<T>` | 实体基类：ID、软删、审计、equals/hashCode |
 | 抽象类 | `AggregateRoot<T>` | 聚合根基类：规则、版本、事件、操作追踪 |
 | 抽象类 | `ValueObject` | 值对象基类：结构相等 |
-| 类 | `BrokenRuleObject` | 被规则校验的对象封装 |
+| 类 | `BrokenRuleObject` | 规则违反收集器（`AggregateRoot` 组合持有） |
 | record | `MessageCode` | 规则违反消息码（localCode + description） |
 | 类 | `BrokenRule` | 规则违反明细 |
 | 抽象类 | `BrokenRuleRegistry` | 消息注册表基类（反射自动注册） |
@@ -48,7 +48,7 @@
 | 枚举 | `DomainServiceCategory` | 领域服务分类 |
 | 接口 | `IDomainService` | 领域服务标记接口 |
 | 接口 | `ICheckRuleService<T>` | 第二类：业务规则领域服务标记（同时是 `ICheckRule<T>` 子类型） |
-| 接口 | `IEventSubscriberService<T extends IDomainEvent>` | 第二类：事件订阅领域服务标记 |
+| 接口 | `IEventSubscriberService<T extends IDomainEvent>` | 第一类：事件订阅领域服务标记 |
 | 接口 | `IAttributeCalculatorService` | 第三类：属性计算领域服务标记 |
 | 接口 | `ICapabilityProviderService` | 第四类：能力提供领域服务标记 |
 
@@ -142,7 +142,7 @@
 
 | 类型 | 名称 | 说明 |
 | --- | --- | --- |
-| record | `Reconciliation` | 对账任务描述 |
+| record | `Reconciliation` | 对账结果（`of(readVersion, writeVersion)` 判定状态） |
 | record | `ReplicaKey` | 副本寻址键（聚合类型 + 副本标识），位于 `repository` 父包 |
 | 接口 | `IReadModelReplica<ID>` | 副本自我维护契约（身份 / 版本读取 / 自我重建 / 残留清理），位于 `repository` 父包 |
 | 枚举 | `ReconciliationStatus` | 对账状态 |

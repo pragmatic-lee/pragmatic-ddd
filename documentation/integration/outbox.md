@@ -68,12 +68,12 @@ CREATE TABLE IF NOT EXISTS outbox_message (
 ```java
 // 有界线程池：避免事件洪峰时线程无限增长
 ExecutorService pool = Executors.newFixedThreadPool(4);
-// serializer 必须复用 rocketmq 模块的 Fastjson2EventSerializer，与 RocketMqEventManager 共用同一 IEventSerializer 端口
+// serializer 必须与所选事件总线共用同一 IEventSerializer 实现（RocketMQ → Fastjson2EventSerializer；Kafka → KafkaEventSerializer）
 IEventSerializer serializer = new io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer();
 EagerOutboxPublisher eager = new EagerOutboxPublisher(outboxStore, eventManager, pool);
 ```
 
-> ⚠️ 序列化器必须复用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer`：Relay 反序列化重发与 `RocketMqEventManager` 共用同一 `IEventSerializer` 端口，两套实现会导致格式不一致、重发失败。
+> ⚠️ 序列化器必须与所选事件总线共用同一 `IEventSerializer` 实现：RocketMQ 用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer`；Kafka 用 `io.pragmatic.ddd.kafka.KafkaEventSerializer`（不可跨模块混用）。Relay 反序列化重发与事件管理器共用同一端口，两套实现会导致格式不一致、重发失败。
 > ⚠️ `pool` 必须有界：eager 在事务提交后异步发送，无界队列在事件洪峰时拖垮 JVM；溢出任务保持 PENDING 由 Relay 兜底。
 
 ## 5. Relay 兜底轮询

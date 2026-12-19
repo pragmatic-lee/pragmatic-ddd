@@ -110,7 +110,7 @@ public class MySqlConfig {
 
 `@EnableTransactionManagement` 全局只需声明一次，统一放在本配置类，不要重复加到 `MyBatisConfig`。
 
-事务边界由应用层（`@Transactional`）负责编排，仓储不自行管理事务（详见 [仓储设计原则](./repository-design.md) §1.5）。
+事务边界由应用层执行器经 `TransactionOperations`（Spring 下为 `TransactionTemplate`）编程式开启，仓储不自行管理事务、不使用 `@Transactional` 注解（详见 [仓储设计原则](./repository-design.md) §1.5）。
 
 ## 4. 配置与使用分离
 
@@ -123,7 +123,7 @@ public class MySqlConfig {
 | 连接参数硬编码在 Java 中 | 密钥泄露、无法按环境切换 | 从 `spring.datasource.*` 外部化配置读取 |
 | 依赖 `DataSourceAutoConfiguration` 隐式装配 | 数据源不可控、与自定义 TypeHandler 冲突 | 显式声明数据源，启动类排除自动配置 |
 | `max-lifetime` 大于 MySQL `wait_timeout` | 拿到已被服务端断开的死连接 | `max-lifetime` 严格小于 `wait_timeout` |
-| 仓储内自管事务 | 事务边界混乱 | 交给应用层 `@Transactional`，配置层只产出事务管理器 |
+| 仓储内自管事务 | 事务边界混乱 | 交给应用层执行器经 `TransactionOperations` 编程式开启事务，配置层只产出事务管理器 |
 | `@EnableTransactionManagement` 在多处重复声明 | 语义混乱、难排查 | 只在数据源配置类声明一次 |
 | 把 ORM 内容（TypeHandler / Mapper）写进 `MySqlConfig` | 职责混杂，换 ORM 需改动数据源配置 | 拆到 `MyBatisConfig` |
 

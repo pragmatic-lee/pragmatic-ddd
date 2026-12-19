@@ -26,11 +26,8 @@
 domain/order/
 └── dependency/   外部依赖端口声明（IUserDependency 等，继承 IDependency 并标 @ExternalDependency）
 
-infrastructure/order/
-└── dependency/   跨应用边界依赖的实现（UserGatewayAdapter 等，@Component 实现领域端口）
-
-application/order/
-└── dependency/   同应用内其他聚合依赖的实现（UserDependencyAdapter 等，@Component 实现领域端口）
+infrastructure/dependency/order/   跨应用边界依赖的实现（UserGatewayAdapter 等，@Component 实现领域端口）
+application/order/dependency/     同应用内其他聚合依赖的实现（UserDependencyAdapter 等，@Component 实现领域端口）
 ```
 
 > 实现放哪一层见 §4.1 的决策表：跨应用边界放基础设施层，同应用内聚合放应用层。
