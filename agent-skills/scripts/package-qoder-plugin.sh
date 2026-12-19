@@ -9,7 +9,7 @@
 #   ├── agents/ddd-reviewer.md      评审角色
 #   ├── kb/                         35 张卡 + 硬约束 + API 契约（插件根共享）
 #   ├── reference/best-practices/   设计文档模板（随包只读引用，不写入目标工程）
-#   ├── scripts/                   运行期脚本（派生 / 校验 / 工作区）
+#   ├── scripts/                   运行期脚本（派生 / 校验 / 工作区 / 评审预检）
 #   ├── USAGE.md
 #   └── README.md                   插件说明
 #
@@ -65,7 +65,7 @@ cp -R "$SKILLS_DIR/kb" "$STAGE/kb"
 
 # 只带运行期脚本（派生 / 校验 / 工作区）；构建期打包脚本与平台清单不进插件包
 mkdir -p "$STAGE/scripts"
-for s in derive-kb.sh verify-kb.sh design-doc-workspace.sh; do
+for s in derive-kb.sh verify-kb.sh design-doc-workspace.sh review-precheck.sh; do
   cp "$SKILLS_DIR/scripts/$s" "$STAGE/scripts/"
 done
 
@@ -133,7 +133,7 @@ cat > "$STAGE/README.md" <<'EOF'
 
 - 知识包在插件根 `kb/`（35 张卡 + `hard-constraints.md` + `api-contract.md`），技能通过 `../../kb/` 引用。
 - 设计文档模板在插件根 `reference/best-practices/`，技能通过 `../../reference/best-practices/` 引用；不写入目标工程。
-- `scripts/` 只含运行期脚本（`verify-kb.sh` / `derive-kb.sh` / `design-doc-workspace.sh`），构建期打包脚本不入插件包。
+- `scripts/` 只含运行期脚本（`verify-kb.sh` / `derive-kb.sh` / `design-doc-workspace.sh` / `review-precheck.sh`），构建期打包脚本不入插件包。
 
 ## 适用场景
 
@@ -216,7 +216,7 @@ else:
             errors.append(f"agents/ddd-reviewer.md: kb 引用不存在 {cleaned}")
 
 # scripts/ 只允许运行期脚本，构建期脚本与平台清单不得入插件包
-ALLOWED_SCRIPTS = {"derive-kb.sh", "verify-kb.sh", "design-doc-workspace.sh"}
+ALLOWED_SCRIPTS = {"derive-kb.sh", "verify-kb.sh", "design-doc-workspace.sh", "review-precheck.sh"}
 scripts_dir = os.path.join(stage, "scripts")
 actual_scripts = set(os.listdir(scripts_dir)) if os.path.isdir(scripts_dir) else set()
 for extra in sorted(actual_scripts - ALLOWED_SCRIPTS):

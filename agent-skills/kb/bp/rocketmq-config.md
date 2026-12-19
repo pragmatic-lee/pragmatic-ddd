@@ -1,7 +1,7 @@
 # BP 卡：RocketMQ 配置设计原则（rocketmq-config）
 
-> 源：`documentation/best-practices/rocketmq-config.md` · 派生时间：2026-12-02（补单根分发） · 框架版本：2.3.0-SNAPSHOT
-> **版本边界**：`registerFanoutRoot`、RocketMQ 协议子包（`remoting` / `grpc`）与 `protocol` 开关属 `2.3.0` 新增；使用已发布 `2.2.0` 坐标时不可用（包路径见 `../api-contract.md`）。
+> 源：`documentation/best-practices/rocketmq-config.md` · 派生时间：2026-12-19（订阅别名口径与链接同步） · 框架版本：3.1.0-SNAPSHOT
+> **版本边界**：`registerFanoutRoot`、RocketMQ 协议子包（`remoting` / `grpc`）与 `protocol` 开关自 `3.0.0` 起可用（包路径见 `../api-contract.md`）；`2.2.0` 坐标下不可用。
 
 ## 1. 本质与定位
 
@@ -98,8 +98,8 @@ ConfigurableTopicResolver.builder()
 ```java
 @Configuration
 public class OrderEventSubscriberRegistry {
-    public OrderEventSubscriberRegistry(IEventRegistry evtManager, OrderDataSyncHandle handle) {
-        evtManager.registerSubscriber("es", OrderDataSyncEvent.class, handle);
+    public OrderEventSubscriberRegistry(IEventRegistry evtManager, OrderDataSyncEsProjectionHandle handle) {
+        evtManager.registerSubscriber("es-projection-on-order-data-sync", OrderDataSyncEvent.class, handle);
     }
 }
 ```

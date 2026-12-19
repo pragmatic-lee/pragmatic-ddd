@@ -6,7 +6,7 @@ description: 按 Pragmatic DDD 投影读模型规范生成查询侧：聚合→�
 # ddd-projection-create（投影读模型创建，S6）
 
 > 类型：S6（投影类）
-> 版本：v2.0 · 适用框架：2.1.0
+> 版本：v2.1 · 适用框架：3.1.0-SNAPSHOT
 > 共享知识：`../kb/`（只读引用，见 `../kb/README.md` 路由表）
 > 核心依据：`kb/bp/projection-design.md`（极长，生成前必读）
 
@@ -46,10 +46,10 @@ description: 按 Pragmatic DDD 投影读模型规范生成查询侧：聚合→�
 
 ### 3.2 基础设施层（infrastructure/persistent/{agg}/projection）
 
-- `projector/{Agg}{Store}Projector extends AbstractAggregateProjector`：字段取值/裁剪/派生（`materialize` 取 `event.getVersion()`）。
+- `projector/{Agg}{Store}Projector extends AbstractAggregateProjector`：字段取值/裁剪/派生的纯映射（投影器不做版本处理）。
 - `searcher/{Agg}{Store}ConditionFactory`：`public final` 纯函数（无状态，无独立 `*Searcher` 类）。
 - `reducer/{Agg}{Target}Reducer implements IReducer`：Java 内存字段裁剪/层级重排（金额同单位直取，不换算）。
-- `replica/{Agg}{Store}Source extends AbstractProjectionSource implements I{Agg}{Store}Source`：materialize/purge + 查询族实现 + 持有裁剪器，**自身即副本**（`replicaId()` == 源 id）。
+- `replica/{Agg}{Store}Source extends AbstractProjectionSource implements I{Agg}{Store}Source`：materialize/purge + 查询族实现 + 持有裁剪器，**自身即副本**（`replicaId()` == 源 id）；物化版本由 `源.sync(aggregate)` 以 `aggregate.getOldVersion()` 写入（`findById` 拿到的是刚持久化后的聚合，其 `oldVersion` 即本次新版本，与 `event.getVersion()` 同源）。
 
 ### 3.3 配置（infrastructure/config/{agg}）
 
@@ -57,16 +57,16 @@ description: 按 Pragmatic DDD 投影读模型规范生成查询侧：聚合→�
 
 ### 3.4 读服务（application/{agg}）
 
-- `{Agg}ReadService`（不用 I 开头）：注入源端口，按族分派，查全量（源）→ 裁剪（reducer）两跳；目标即全量投影短路 cast；`getReducer` 返回 null 显式抛 `ProjectionReducerNotFoundException`。
+- `{Agg}ReadService`（不用 I 开头）：注入源端口，按族分派，查全量（源）→ 裁剪（reducer）两跳；目标即全量投影短路 cast；`getReducer` 返回 null 显式抛 `ProjectionReducerNotFoundException`（`ProjectionSearcherNotFoundException` 仅历史兼容、现设计下不会抛出）。
 - 写读对账：`readVersion` 缺失返 `0`（STALE→rebuild），`-1` 返 UNTRACKED（不重建）。
 
 ### 3.5 写路径事件订阅
 
-- 在 `application/{agg}/subscriber/` 注册物化订阅（形态 B）：事件只带标识 → `findById` 回源聚合 → `源.sync`（见 `event-subscriber-pattern.md`）。别名 `{动作}-on-{触发事件}`。
+- 在 `application/{agg}/subscriber/` 注册物化订阅（形态 B）：数据同步事件只带标识 → `findById` 回源聚合 → `源.sync(aggregate)`（物化版本由 `源.sync` 以 `aggregate.getOldVersion()` 写入；不要用 save 前旧实例的 `oldVersion`——见 `event-subscriber-pattern.md`）。别名 `{动作}-on-{触发事件}`、收口常量类（如 `es-projection-on-order-data-sync`）。
 
 ### 3.6 自检 + 交付
 
-- 逐条核对 `projection-design.md` §4 关键约束 + 硬约束 E3（枚举降级）/ E4（投影字段禁用领域值对象/实体/聚合根类型）。
+- 逐条核对 `projection-design.md` 关键约束 + 硬约束 E3（枚举降级）/ E4（投影字段禁用领域值对象/实体/聚合根类型）。
 - 提示：建表（副本表含 `REPLICA_ID` 唯一）见 S3；StoreClient/SDK 封装见 S3 能力供给。
 
 ## 4. 生成规则
@@ -93,7 +93,7 @@ description: 按 Pragmatic DDD 投影读模型规范生成查询侧：聚合→�
 - [ ] REPLICA_ID 唯一、源自身即副本
 - [ ] 条件族 sealed + 枚举 Integer + 无领域类型字段（E4）
 - [ ] 读服务两跳 + getReducer null 显式抛
-- [ ] 写路径订阅已 registerSubscriber，version 取 event.getVersion()
+- [ ] 写路径订阅已 registerSubscriber，物化版本由 `源.sync(aggregate)` 以 `aggregate.getOldVersion()` 写入（不用 save 前旧实例 oldVersion）
 - [ ] 无独立 *Searcher 类
 - [ ] `mvn compile` + S7 零阻断
 

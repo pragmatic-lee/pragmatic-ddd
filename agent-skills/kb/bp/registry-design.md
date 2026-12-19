@@ -1,6 +1,6 @@
 # BP 卡：规则注册表设计（registry-design）
 
-> 源：`documentation/best-practices/registry-design.md` · 派生时间：2026-10-18 · 框架版本：2.0.0
+> 源：`documentation/best-practices/registry-design.md` · 派生时间：2026-12-19（消息码带聚合前缀） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 本质与定位
 
@@ -24,7 +24,7 @@ domain/order/
 | 命名 | 约定 |
 | --- | --- |
 | 注册表类 | `{聚合}RuleRegistry`（继承 `BrokenRuleRegistry`），如 `OrderRuleRegistry` |
-| 消息码常量 | `public static final MessageCode`，全大写下划线，如 `AMOUNT_POSITIVE` |
+| 消息码常量 | `public static final MessageCode`，**带聚合前缀** + 全大写下划线，如 `ORDER_AMOUNT_POSITIVE` |
 | 单例 | `public static final INSTANCE`，如 `OrderRuleRegistry.INSTANCE` |
 
 ## 3. 落地方式（核心）
@@ -48,17 +48,17 @@ public class OrderRuleRegistry extends BrokenRuleRegistry {
 编写规则：
 
 - 注册表子类**必须为 `public`**，消息码常量用 `public static final MessageCode` 声明。
-- `code` 与常量字段名**完全一致**；**不带聚合/领域前缀**，全大写下划线；跨聚合允许同 `code` 重名（各自注册表独立互不影响）。
+- `code` 与常量字段名**完全一致**；**带聚合前缀 + 全大写下划线**（如 `ORDER_AMOUNT_POSITIVE`），便于跨注册表阅读与排障；跨注册表 `code` 重名在技术上仍允许（各自注册表独立互不影响），但不建议。
 - 不收敛为公共枚举词表——新增业务类型直接加新码。
 - 提供 `INSTANCE` 单例与 `private` 构造；规则临时性强时可用基类静态工厂 `BrokenRuleRegistry.of(code1, code2, ...)` 内联构建，无需独立类。
 
 ### 3.1 参数化消息
 
 ```java
-public static final MessageCode AMOUNT_RANGE =
-        MessageCode.of("AMOUNT_RANGE", "订单金额必须在 %s ~ %s 之间");
+public static final MessageCode ORDER_AMOUNT_RANGE =
+        MessageCode.of("ORDER_AMOUNT_RANGE", "订单金额必须在 %s ~ %s 之间");
 // 聚合根内：addParamBrokenRule(MessageCode, 参数, 是否自动格式化)
-addParamBrokenRule(OrderRuleRegistry.AMOUNT_RANGE, new Object[]{min, max}, true);
+addParamBrokenRule(OrderRuleRegistry.ORDER_AMOUNT_RANGE, new Object[]{min, max}, true);
 ```
 
 ### 3.2 聚合根接入
@@ -84,7 +84,7 @@ protected BrokenRuleRegistry brokenRuleRegistry() {
 | --- | --- |
 | 注册表写成包级私有 | 子类必须 `public` |
 | `code` 与常量字段名不一致 | `code` 与字段名完全一致 |
-| 校验码收敛为公共枚举词表 | 各自独立注册，允许重名 |
+| 校验码收敛为公共枚举词表 | 各自独立注册；带聚合前缀，不建议跨表重名 |
 | 每次 `brokenRuleRegistry()` 都 new | 提供 `INSTANCE` 单例 |
 | 注册表内混入校验逻辑 | 校验逻辑放规则容器/领域服务 |
 

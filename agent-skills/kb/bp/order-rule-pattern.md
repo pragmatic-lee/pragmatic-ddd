@@ -1,13 +1,13 @@
 # BP 卡：聚合业务规则（OrderRule 范式）（order-rule-pattern）
 
-> 源：`documentation/best-practices/order-rule-pattern.md` · 派生时间：2026-10-18 · 框架版本：2.0.0
+> 源：`documentation/best-practices/order-rule-pattern.md` · 派生时间：2026-12-19（`{Agg}Rule` + `public void init()`、容器可注本聚合仓储供 `supplyOldEntity`、模板已内置校验） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 本质与定位
 
 业务规则表达聚合内部的**不变量约束**——聚合生命周期任意时刻都必须成立的条件（如「订单金额必须为正数」）。`EntityRule<T>` 把不变量组合成可校验单元，由应用层在状态变更后触发，违反时收集为 `BrokenRule` 并抛 `BrokenRuleException`。
 
-- 规则容器只声明不变量，不在业务方法内联校验；校验由 `EntityRule` 统一触发。
-- 规则只校验聚合自身，不发起跨聚合/跨服务调用；需外部数据时经构造器注入领域服务契约。
+- 规则容器只声明不变量，不在业务方法内联校验；校验由 `EntityRule` 统一触发（走 `execute()` 时由模板第 2 步自动完成校验与抛异常）。
+- 规则只校验聚合自身，不发起跨聚合/跨服务调用；需外部数据时经构造器注入领域服务契约；如需新旧对比（`supplyOldEntity`）可再注入**本聚合**仓储读取旧快照（唯一允许注入仓储的用途，不得注入其他聚合仓储）。
 - 规则容器**无状态**，可作为单例多线程安全共享。
 
 ## 2. 命名与包结构
@@ -31,7 +31,7 @@ domain/order/
 
 ### 3.1 错误码注册表
 
-继承 `BrokenRuleRegistry`，`public static final MessageCode` 集中声明不变量码，**类必须 `public`**，暴露 `INSTANCE` 单例（详见 `registry-design.md`）。
+继承 `BrokenRuleRegistry`，`public static final MessageCode` 集中声明不变量码（**带聚合前缀 + 全大写下划线**，如 `ORDER_AMOUNT_POSITIVE`），**类必须 `public`**，暴露 `INSTANCE` 单例（详见 `registry-design.md`）。
 
 ### 3.2 外部校验契约（按需）
 
@@ -48,20 +48,26 @@ public interface IOrderCustomerPermissionService extends IDomainService {
 
 ### 3.3 规则容器
 
-继承 `EntityRule<Order>`，构造器注入外部契约，在私有 `registerRules()` 中 `addRule` 注册全部不变量。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据调用注入契约。
+**唯一权威命名与初始化入口**：规则容器 `{聚合}Rule extends EntityRule<{聚合}>`、注册表 `{聚合}RuleRegistry extends BrokenRuleRegistry`，规则统一在覆写的 **`public void init()`** 中 `addRule`。`init()` 是框架钩子（`IRuleBuild` 的 public 方法，`EntityRule.reset()` 会调用它重建规则），因此必须 `public`，不可降为 `protected`，也不要另造私有 `registerRules()`——否则 `reset()` 后规则不会重建。构造器可主动调一次 `init()` 完成首次注册。
+
+构造器注入所需外部契约；如需新旧对比（`supplyOldEntity`），可再注入**本聚合仓储** `I{Agg}Repository` 读取旧快照——这正是规则容器唯一允许注入仓储的用途，不要注入其他聚合的仓储。内部不变量用 `EntityRule.of(order -> ...)` 适配（不关心旧实体）；需外部数据调用注入契约。
 
 ```java
 public class OrderRule extends EntityRule<Order> {
 
     private final IOrderCustomerPermissionService customerPermissionService;
+    private final IOrderRepository orderRepository;   // 仅用于 supplyOldEntity 旧快照
 
-    public OrderRule(IOrderCustomerPermissionService customerPermissionService) {
+    public OrderRule(IOrderCustomerPermissionService customerPermissionService,
+                     IOrderRepository orderRepository) {
         super();
         this.customerPermissionService = customerPermissionService;
-        this.registerRules();
+        this.orderRepository = orderRepository;
+        this.init();                       // 首次注册（框架 reset() 时也会调 init() 重建）
     }
 
-    private void registerRules() {
+    @Override
+    public void init() {                   // 框架钩子，必须 public
         this.addRule(
                 EntityRule.of(order -> RuleCheckResult.of(
                         order.getTotalAmount() != null
@@ -80,11 +86,28 @@ public class OrderRule extends EntityRule<Order> {
                         : ActiveStatus.INACTIVE));
     }
 
+    @Override
+    protected boolean requireOldEntity() {
+        return true;
+    }
+
+    @Override
+    protected Order supplyOldEntity(Order currentModel) {
+        if (currentModel.getEntityId() == null) {
+            return null;
+        }
+        return this.orderRepository.findById(currentModel.getEntityId());
+    }
+
     private RuleCheckResult verifyCustomer(Customer customer) {
         return this.customerPermissionService.verifyOrderCreatePermission(customer);
     }
 }
 ```
+
+> 构造器注入**领域服务契约 + 本聚合仓储**（仓储仅供 `supplyOldEntity` 读取旧快照；没有新旧对比规则时可省略仓储参数）。不要注入其他聚合的仓储或 RPC。
+>
+> 契约实现（应用层）**只负责取数并转换为 `RuleCheckResult`，不重复判定不变量**——判定逻辑（该不该拒绝）仍在规则容器的 `addRule` Lambda 里；否则同一不变量两处判断，规则容器失去单一来源。
 
 编写规则三条：
 
@@ -130,30 +153,43 @@ public class Order extends AggregateRoot<Long> {
 
 ### 3.6 应用层触发
 
+**主路径：交给执行器模板触发，不要手动调**。规则容器由调用方构造后传给 `execute()`——模板第 2 步会自动 `satisfiesRule` 并在违反时抛异常，应用服务方法里**不要再手动调** `aggregate.satisfiesRule(rule)` 或 `throwBrokenRule*Exception()`（重复调用会双重校验，违反状态与事件被处理两次）：
+
 ```java
-OrderRule orderRule = new OrderRule(orderCustomerPermissionService);
+OrderRule orderRule = new OrderRule(orderCustomerPermissionService, orderRepository);
 Order order = new Order(command);
+super.execute(order, orderRule, orderRepository, t -> {});   // 校验 → 落库 → 发事件
+```
+
+**仅非模板路径才自行两步**（如只读试算、不经过 `execute()` / `UnitOfWork` 的调用）：
+
+```java
+// 非模板路径：收集违反 + 显式抛异常两步，缺一不可
 if (!order.satisfiesRule(orderRule)) {
     order.throwBrokenRuleAggregateException();   // 含全部违反
 }
 ```
 
-> ⚠️ 校验与抛异常是两步：先 `satisfiesRule` 收集，再 `throwBrokenRuleException()`/`throwBrokenRuleAggregateException()`；不调用抛异常方法流程不中断。
+> ⚠️ 校验与抛异常是两步操作——先 `satisfiesRule` 收集违反，再 `throwBrokenRuleException()` / `throwBrokenRuleAggregateException()`；不调用抛异常方法，流程不会中断。走 `execute()` 时这两步由模板第 2 步完成。
 
 ## 4. 关键机制与避坑
 
 - **failFast 与短路**：`EntityRule` 默认 `failFast=true`，遇首条失败即中止；需一次性返回全部字段错误时用 `new EntityRule<>(false)` 收集全部违反。
 - **内部不变量 vs 外部依赖校验**：仅访问聚合自身字段 → `EntityRule.of(...)` 直接写；需查库/RPC/依赖其他聚合 → 声明 `I{聚合}{目标}Service` 契约 + 注入实现。
-- **带旧数据对比**：覆盖 `requireOldEntity()` 返回 `true` 并实现 `supplyOldEntity(order)`，规则 Lambda 第二参 `old` 即旧实体快照；`old` 为 `null` 代表新建，规则内必须空判断；`supplyOldEntity` 每次 `satisfiesRule` 执行一次。
+- **带旧数据对比**：覆盖 `requireOldEntity()` 返回 `true` 并实现 `supplyOldEntity(order)`，规则 Lambda 第二参 `old` 即旧实体快照；`old` 为 `null` 代表新建，规则内必须空判断；`supplyOldEntity` 每次 `satisfiesRule` 执行一次；其数据来源可注入**本聚合** `I{Agg}Repository` 的 `findById`（容器唯一允许注入仓储的用途，不要注入其他聚合仓储或 RPC）。
 - **无状态与线程安全**：构造后不变更字段，`EntityRule.of` 的 Lambda 无状态，可 `@Component` 单例共享，无需 `prototype`。
+- **规则校验入口边界**：走 `execute()` / `UnitOfWork` 时模板已自动完成「校验 → 抛异常」，应用服务不得重复调用 `satisfiesRule` / `throwBrokenRule*Exception()`；只有非模板路径（如只读试算）才自行两步。
 
 ## 5. 常见反模式
 
 | 反模式 | 正确做法 |
 | --- | --- |
 | 注册表类包级私有 | 类必须 `public` |
-| 业务方法内联 `if (!amount>0) throw` | 不变量集中 `OrderRule.registerRules()` |
-| 规则容器里 `@Autowired` 仓储/RPC | 经构造器注入领域服务契约 |
+| 业务方法内联 `if (!amount>0) throw` | 不变量集中 `OrderRule.init()` |
+| 规则容器里 `@Autowired` 其他聚合仓储 / RPC | 经构造器注入领域服务契约（本聚合仓储仅可按需注入用于 `supplyOldEntity`） |
+| `init()` 写成 `protected` / 另造私有 `registerRules()` | 框架钩子 `public void init()`，构造器主动调一次 `init()`；`reset()` 时也会重建 |
+| 走 `execute()` 的用例又手动调 `satisfiesRule` / 抛异常 | 模板已内置校验与抛异常，应用服务只传规则容器、不再手动调用；仅非模板路径才自行两步 |
+| 外部校验契约实现里重复判定不变量 | 契约实现只取数并转换为 `RuleCheckResult`，判定逻辑留在规则容器 `addRule` |
 | 激活条件写在契约实现里 | 在 `addRule(..., IActiveRuleCondition)` 声明 |
 | 同一注册表内 `localCode` 重复 | 每个不变量码唯一 |
 | 收集违反不调抛异常方法 | 收集后显式 `throwBrokenRule*Exception()` |

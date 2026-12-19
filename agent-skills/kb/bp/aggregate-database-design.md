@@ -1,6 +1,6 @@
 # BP 卡：聚合数据库设计原则（aggregate-database-design）
 
-> 源：`documentation/best-practices/aggregate-database-design.md` · 派生时间：2026-12-02（同步 TrackedList 四桶口径） · 框架版本：2.3.0-SNAPSHOT
+> 源：`documentation/best-practices/aggregate-database-design.md` · 派生时间：2026-12-19（值对象默认 JSON 列、A/B 判据按 §3 决策、事务由执行器经 `TransactionOperations` 开启） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 核心原则：表边界 = 聚合边界
 
@@ -20,7 +20,7 @@ Order 聚合
 | --- | --- |
 | 有独立 ID、独立行、随聚合增删的实体 | 独立子表 + `TrackedList` 差量 |
 | 可能被其他聚合独立访问的「子实体」 | 不是子表，是独立聚合 |
-| 无身份内嵌值对象 | 父表一列（JSON 或展开，见 §3） |
+| 无身份内嵌值对象 | 父表一列（默认 JSON；落列形态按 §3 A/B 判据决定，如 `Money` 稳定且作查询/约束依据时 A 类展开为 `amount_value` + `currency` 两列） |
 | 无身份值对象集合 | 单列 JSON 数组（`ListTypeHandler`） |
 
 「多」的定法：聚合根一张主表 + 每个有独立身份实体一张子表；一个实体只归属一个聚合、只一张表。
@@ -64,6 +64,8 @@ Order 聚合
 ## 4. 合理性三问
 
 一致性（同一事务）/ 边界（子实体不外泄）/ 读写（JSON 查不动或 join 太重）。三问全过才算合理；另加**形态复核**：每个值对象已按 §3 选定 A/B 并登记台账。
+
+- **一致性的承载**：这一组表总能在同一事务内保持一致——由执行器经 `TransactionOperations` 开启编程式事务整存整取（`CommandExecutor` / `OutboxCommandExecutor`）；仓储 / 聚合上**不要**自行加 `@Transactional`（见 `repository-design.md`、`application-collaboration.md`）。
 
 ## 5. 表结构规范
 

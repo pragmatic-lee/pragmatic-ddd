@@ -1,6 +1,6 @@
 # 框架 API 契约（防幻觉符号）
 
-> **版本口径**：已发布 `2.2.0`（2026-11-10，tag `v2.2.0`）。框架仓 `pom.xml` 当前为开发版 `2.3.0-SNAPSHOT`，**不得写入消费方坐标**。
+> **版本口径**：已发布 `3.0.0`（2026-12-04，tag `v3.0.0`）。框架仓 `pom.xml` 当前为开发版 `3.1.0-SNAPSHOT`，**不得写入消费方坐标**。
 > **用途**：生成代码前，对任一不确定签名一律以本文件为准核实，禁止臆造接口签名。
 > **自足性声明**：本文件（全限定 import + 精确方法签名）与 `bp/*.md`（骨架/范式）共同构成完整知识，**第三方仅凭 `kb/` 即可生成可编译代码，无需访问任何示例工程**。
 > **包前缀**：Java 包一律 `io.pragmatic.ddd.*`，下表「全限定 import」列为**权威子包**，生成时照搬勿推（如 `IEnumValue` 在 `base` 而非 `base.enums`；`rules` 在 `io.pragmatic.ddd.rules` 而非 `base.rule`）。
@@ -29,19 +29,18 @@
 ## 0. 版本与坐标
 
 - `groupId = com.pragmatic-ddd`，Java 包前缀 `io.pragmatic.ddd.*`。两者不通用：**写 `pom.xml` 用前者，写 `import` 用后者**，不得互推。
-- 版本取已发布 `2.2.0`；**不要从框架仓 `pom.xml` 反推**（当前 `2.3.0-SNAPSHOT`，依赖拉不到）。
-- **KB 内容口径**：本 KB 跟踪 main（`2.3.0-SNAPSHOT`）。以下符号在已发布 `2.2.0` 中**不存在**，使用 `2.2.0` 依赖时必须移除：`IEventRegistry.registerFanoutRoot` 与 `AbstractMQEventManager` 扇出 / 诊断扩展；RocketMQ `io.pragmatic.ddd.rocketmq.{grpc,remoting}.*` 子包、6 个消费规格 SPI 与 `pragmatic-ddd.event.rocketmq.protocol`；`ConfigurableTopicResolver` 的 `eventTopic(Class, String)` / `eventTopics(topic, Class...)` / `isExplicitlyConfigured`；`TrackedList` 四桶 API（`getUpdatedItems` / `replace` / `removeById` / `alignWith` / `hasPendingChanges`）。
-- **2.3.0 新增能力的依赖坐标**：使用上述符号时，目标工程依赖必须是 `com.pragmatic-ddd:*:2.3.0-SNAPSHOT`（先在本仓库执行 `mvn install`；发布到 Central 前无法从远程仓库拉取）；只使用 2.2.0 子集时坐标取 `2.2.0`。**同一工程不得混用两个版本**。
+- 版本取已发布 `3.0.0`；**不要从框架仓 `pom.xml` 反推**（当前 `3.1.0-SNAPSHOT`，依赖拉不到；开发版新增能力暂不收录）。
+- **KB 内容口径**：本 KB 以已发布 `3.0.0` 的符号口径为准。`3.0.0` 已包含以下 2.3.0 轮次新增能力：`IEventRegistry.registerFanoutRoot` 与 `AbstractMQEventManager` 扇出 / 诊断扩展；RocketMQ `io.pragmatic.ddd.rocketmq.{grpc,remoting}.*` 子包、6 个消费规格 SPI 与 `pragmatic-ddd.event.rocketmq.protocol`；`ConfigurableTopicResolver` 的 `eventTopic(Class, String)` / `eventTopics(topic, Class...)` / `isExplicitlyConfigured`；`TrackedList` 四桶 API（`getUpdatedItems` / `replace` / `removeById` / `alignWith` / `hasPendingChanges`）。以上符号在 `2.2.0` 坐标下不可用。
 - artifactId 清单唯一权威是 `pragmatic-ddd-bom/pom.xml` 的 `<dependencyManagement>`，未列出者一律不得使用。**无 `pragmatic-ddd-outbox` 模块**：Outbox 是 `pragmatic-ddd-mybatis` 的内置能力（见 `bp/outbox-config.md`）。
 
 | 坐标 | 说明 |
 | --- | --- |
-| `com.pragmatic-ddd:pragmatic-ddd-bom:2.2.0` | 依赖管理 BOM（`<dependencyManagement>` 引入即可） |
-| `com.pragmatic-ddd:pragmatic-ddd-core:2.2.0` | 核心（聚合/规则/事件/应用/仓储/投影基类） |
-| `com.pragmatic-ddd:pragmatic-ddd-mybatis:2.2.0` | MyBatis 持久化集成（MySQL / PostgreSQL 双方言，**Outbox 亦在此模块内**） |
-| `com.pragmatic-ddd:pragmatic-ddd-rocketmq:2.2.0` | RocketMQ 领域事件基础设施 |
-| `com.pragmatic-ddd:pragmatic-ddd-kafka:2.2.0` | Kafka 领域事件基础设施 |
-| `com.pragmatic-ddd:pragmatic-ddd-spring-boot:2.2.0` | Spring Boot 自动装配（含 Spring 桥接实现） |
+| `com.pragmatic-ddd:pragmatic-ddd-bom:3.0.0` | 依赖管理 BOM（`<dependencyManagement>` 引入即可） |
+| `com.pragmatic-ddd:pragmatic-ddd-core:3.0.0` | 核心（聚合/规则/事件/应用/仓储/投影基类） |
+| `com.pragmatic-ddd:pragmatic-ddd-mybatis:3.0.0` | MyBatis 持久化集成（MySQL / PostgreSQL 双方言，**Outbox 亦在此模块内**） |
+| `com.pragmatic-ddd:pragmatic-ddd-rocketmq:3.0.0` | RocketMQ 领域事件基础设施 |
+| `com.pragmatic-ddd:pragmatic-ddd-kafka:3.0.0` | Kafka 领域事件基础设施 |
+| `com.pragmatic-ddd:pragmatic-ddd-spring-boot:3.0.0` | Spring Boot 自动装配（含 Spring 桥接实现） |
 
 ## 1. 核心基类（领域层）
 
@@ -71,7 +70,7 @@
 | `ActiveStatus` | `io.pragmatic.ddd.rules.ActiveStatus` | `ACTIVE` / `INACTIVE` | 状态枚举 |
 | `RuleCheckResult` | `io.pragmatic.ddd.rules.RuleCheckResult` | `of(boolean)`、`pass()`、`fail()`、`fail(Object[])`、`fail(Object[], boolean enableFormat)`、`isSatisfy()`、`getParams()`、`hasParams()`、`isAutoFormat()` | `check` 的返回类型 |
 | `RuleItem<T>` / `RulePosition` | `io.pragmatic.ddd.rules.RuleItem` / `io.pragmatic.ddd.rules.RulePosition` | `RuleItem(ICheckRule<T>, MessageCode, IActiveRuleCondition<T>)`；`RulePosition.LAST` / `BEFORE` / `AFTER` | 仅 `appendRule` 定位时使用 |
-| `IRuleBuild` | `io.pragmatic.ddd.rules.IRuleBuild` | `default init()`；`reset()` | 注册表类填充规则项的构建契约 |
+| `IRuleBuild` | `io.pragmatic.ddd.rules.IRuleBuild` | `default init()`；`reset()` | `init()` 为 public 钩子（default 空实现），子类覆写 `public void init()` 注册规则；`reset()` 会调用它重建规则 |
 | `IRule<T>` | `io.pragmatic.ddd.base.IRule` | `boolean satisfiesRule(T model)` | `AggregateRoot.satisfiesRule` / `execute(..., IRule<?>, ...)` 入参类型 |
 
 ## 4. 枚举 / 参数对象 / 值对象
@@ -110,7 +109,7 @@
 
 | 类 / 接口 | 全限定 import | 关键成员 | 注意 |
 | --- | --- | --- | --- |
-| `AbstractApplicationService` | `io.pragmatic.ddd.application.AbstractApplicationService` | `protected AbstractApplicationService(IEventManager, ICommandExecutor, Supplier<IUnitOfWork>)`；`protected T execute(T agg, IRule<?>, IRepository, Consumer<T>)`；`protected DryRunResult tryExecute(...)`（同参，无副作用）；`protected IUnitOfWork beginUnitOfWork()` | 三参构造**必须显式注入**，无默认构造器；`execute` / `tryExecute` 均 **protected**，不对应用服务外部暴露 |
+| `AbstractApplicationService` | `io.pragmatic.ddd.application.AbstractApplicationService` | `protected AbstractApplicationService(IEventManager, ICommandExecutor, Supplier<IUnitOfWork>)`；`protected T execute(T agg, IRule<?>, IRepository, Consumer<T>)`；`protected DryRunResult tryExecute(...)`（同参；不落库、不发事件，但会执行领域逻辑、改变聚合内存状态并清空暂存事件，试跑过的聚合实例必须丢弃）；`protected IUnitOfWork beginUnitOfWork()` | 三参构造**必须显式注入**，无默认构造器；`execute` / `tryExecute` 均 **protected**，不对应用服务外部暴露 |
 | `ICommandApplicationService` / `IQueryApplicationService` | `io.pragmatic.ddd.application.ICommandApplicationService` / `.IQueryApplicationService` | 命令侧 / 查询侧标记接口 | 读侧不继承 `AbstractApplicationService` |
 | `EntityFactory<T, C>` | `io.pragmatic.ddd.application.EntityFactory` | `T create(C command)` | 泛型边界 `T extends AggregateRoot<?>, C`，第一参是聚合根类型（不是 ID） |
 | `EntityUpdater<T, C>` | `io.pragmatic.ddd.application.EntityUpdater` | `void apply(T, C)` | 不校验 / 不持久化 / 不发事件 |
@@ -172,7 +171,7 @@
 | 类 | 全限定 import | 关键构造 / 成员 | 注意 |
 | --- | --- | --- | --- |
 | `ProjectionReducerNotFoundException` | `io.pragmatic.ddd.repository.query.exception.ProjectionReducerNotFoundException` | `(String message)` / `(String message, Throwable cause)` | 读服务按目标子投影取 reducer 未命中时抛出；**无 `Class<?>` 重载** |
-| 查询异常族 | `io.pragmatic.ddd.repository.query.exception.*` | `ProjectionException`(根) / `ProjectionConditionException` / `ProjectionRetrieveException` / `ProjectionSearcherNotFoundException` / `ProjectionSourceAmbiguousException` / `ProjectionSourceConflictException` / `ProjectionSourceNotFoundException` / `ProjectionExceptions` | 优先关注 `ProjectionSearcherNotFoundException` / `ProjectionSourceNotFoundException` |
+| 查询异常族 | `io.pragmatic.ddd.repository.query.exception.*` | `ProjectionException`(根) / `ProjectionConditionException` / `ProjectionRetrieveException` / `ProjectionSearcherNotFoundException` / `ProjectionSourceAmbiguousException` / `ProjectionSourceConflictException` / `ProjectionSourceNotFoundException` / `ProjectionExceptions` | 优先关注 `ProjectionReducerNotFoundException` / `ProjectionRetrieveException` / `ProjectionConditionException`；`ProjectionSearcherNotFoundException` 仅历史兼容、现设计下不会抛出（未支持查询族编译期即失败） |
 
 ## 11. 事件与广播基础设施
 

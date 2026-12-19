@@ -1,9 +1,9 @@
 {
   "package": "pragmatic-ddd-skills",
-  "kb_version": "3.8",
-  "framework_version": "2.3.0-SNAPSHOT",
-  "generated_at": "2026-12-02",
-  "note": "A7 零上下文实验通过（2026-12-02）：7 轮飞轮后，零上下文 agent 生成 4 文件（OrderRepository / OrderEventSubscriberRegistry / OrderEventTopicConfig / RocketMqManagerFactory），mvn compile EXIT=0 且 [KB缺口] 为无；缺口全部在 api-contract / BP 卡内闭合，未改框架源码。详见 A4-A5-walkthrough.md §8。 版本口径更正：KB 内容跟踪 main（2.3.0-SNAPSHOT），framework_version 记为 2.3.0-SNAPSHOT；Maven 消费坐标仍取已发布 2.2.0，2.2.0 依赖下不可使用 2.3.0 新增符号（扇出根、RocketMQ 协议子包与消费规格 SPI、ConfigurableTopicResolver 批量分组、TrackedList 四桶 API）。 v3.8（2026-12-02）：单根分发与 RocketMQ 双协议入 KB。源侧自 v3.7 起累计变更：event-subscriber-pattern 新增 §4.5 / §5.11（registerFanoutRoot 必须先于首个订阅者、_root_ / __dispatch__ 保留别名、仅 MQ 管理器生效、initTopics 校验扇出拓扑与分发 topic）；event-manager-config 补单根分发对比行；rocketmq-config / kafka-config 补扇出根约束与反模式；aggregate-database-design 的 TrackedList 口径补基线桶与 UPDATE；outbox-config 删除已不存在的 OutboxConfig.java 行号引用。重蒸馏 9 张 STALE 卡：bp.event-subscriber-pattern / bp.event-manager-config / bp.rocketmq-config / bp.kafka-config 补扇出根；bp.aggregate-database-design 同步四桶；bp.outbox-config 刷卡头；kb.hard-constraints 新增按需约束 19（扇出根，仅声明 registerFanoutRoot 的项目判阻断）；kb.api-contract 依源码补 IEventRegistry.registerFanoutRoot、AbstractMQEventManager 扇出 / 诊断扩展点、RocketMQ 协议子包 remoting / grpc 与 RemotingConsumerSpec / IRemotingConsumerSpecProvider / SharedRemotingConsumerSpecProvider / ConsumerSpec / IConsumerSpecProvider / SharedConsumerSpecProvider、Spring Boot 自动装配拆 Common / Remoting / gRPC 三块并补 protocol 开关；bp.projection-api 复核投影签名自 2026-11-08 未变，卡头升至 2.2.0。 v3.7（2026-11-29）：文档站审计后同步 3 张卡 —— 起因是 documentation/core 与 best-practices 对源核验发现 core 四篇漂移（change-tracking 仍写三桶 + TrackedMap 三泛型/.get() 不存在；repository / repository-write 的 save 漏删除意图优先；configuration 示例指向不存在的 ISpringConfigurationSource），已全部修正；其中 3 篇 best-practices 是卡源，故本轮回流 KB：① bp.projection-design 补「四个检索器 SPI 无 criteriaType/projectionType 元数据方法」约束与反模式行，卡头口径由开发版 2.1.0-SNAPSHOT 纠正为已发布 2.2.0；② bp.rocketmq-config / bp.kafka-config 各补「订阅登记不在此处：框架不扫描、无自动注册，须显式 IEventRegistry.registerSubscriber」红线（源侧删去不存在的 EventRegistry + registerEventManager 叙述），kafka 卡头派生时间刷新；③ kb.hard-constraints 因源集合哈希漂移仅刷 sha，E 表无变更。 v3.6（2026-11-29）：api-contract 依 2.2.0 源码重蒸馏 —— 修正三处硬漂移：SpringTransactionOperations / SpringOutboxStatementExecutor 由「用户自备」更正为框架类（io.pragmatic.ddd.springboot.bridge）；RocketMqConfig 为臆造符号，更正为 RocketMqProperties.bind(source) / RocketMqConfiguration；坐标口径由 2.1.0 升至已发布 2.2.0（开发版 2.3.0-SNAPSHOT 不入消费方坐标）。新增四组签名表：领域服务与外部需求（DomainService 注解四类 + IExternalRequirement）、Outbox/补偿/对账（compensation 与 reconciliation 关键类）、配置与 MQ（IConfigurationSource / IConfigurationContext / AbstractConfiguration / RocketMq* / Kafka*）、Spring Boot 自动装配（9 个 AutoConfiguration + 5 个 bridge 类）；去重精简：删除累积 1.7 KB 单行变更日志、合并重复的坐标红线、TrackedList 四桶由 16 行压至 7 行（行为语义归 bp.repository-design）、验证签名方法收敛为 3 步。同批修正 bp.rocketmq-config / bp.outbox-config 与两份源文档。 v3.5（2026-11-26）：TrackedList 四桶入 KB —— 源侧 repository-design 与 aggregate-database-design 改写：子集合差量由三桶改四桶（基线/新增/更新/删除），仓储消费 getRemovedItems 发 DELETE、getUpdatedItems + getAppendedItems 发 upsert（模式二）或批量 UPDATE/INSERT（模式一），顺序 DELETE → UPDATE → INSERT；改一行发 UPDATE（replace / alignWith）不重写 created_at / created_by；update(old,new) 废弃；替换不改变元素顺序；子实体推荐模式二（id 预生成）。重蒸馏 bp.repository-design、kb.api-contract（TrackedList 行按源码重蒸馏为四桶语义，补 replace / removeById / alignWith / getUpdatedItems / hasPendingChanges，update(old, new) 标 @Deprecated，移除源码已删的 removeItems(Predicate)，补四桶抵消/顺序/惰性物化专节与 replace 未知 id 路由契约：不在基线且不在任何桶 → 新增、不落更新桶，实现已于 2026-11-28 对齐；物理换行后 append / replace 同 id 改待插入行、删除桶保持）。 v3.4（2026-11-26）：读投影模板 v3 追问链重排入 KB —— 源侧 design-doc-read-template 由「概述/投影整体/静态结构/读源结构/构建同步/查询设计」重排为「查询清单 → 读服务 → 投影与条件 → 读源与存储 → 数据同步 → 一致性与兜底」：读服务提到 §2、§4 与 §5 分章（结构 vs 灌入不越界）、裁剪器归 §2.4、版本语义上收 §6.1、分页只在 §3.3；新增四个可读性装置（阅读路线表 / 本节回答 / Q 编号穿线 / 主线 Q）与 K1–K3 可读性自检（不计入 21 条设计约束）；重蒸馏 bp.design-doc-read-template，bp.design-doc-template 落地核对依据改 ③ §2.1 + §2.2；design-doc-template 源侧补 §6.1 旧新对照；ddd-projection-create 取料表与 ddd-design-doc 步骤 9/验收 11 同步。 v3.3（2026-11-17）：分层多模块分包入 KB —— 新增源文档 documentation/best-practices/multi-module-layout.md 与派生卡 bp.multi-module-layout（仅「按层拆分」轴：domain/application/infrastructure/controller 各一模块 + bootstrap 装配模块；同根包规则使包首段 → 模块一一映射；模块依赖矩阵为该主题唯一权威）；hard-constraints 约束 9 升级为源码级 + 模块 pom 级双检并新增约束 18（模块依赖方向，判据取本卡矩阵），其 source_globs 追加该源文档；aggregate-structure 源与卡各补一句指向（防双源）；project-structure §5 由 5 行目录树收口为指向新文档。未提供自适应方案：本卡只钉死一套矩阵，避免生成期摇摆。 v3.2（2026-11-08）：补齐 core 删除语义入源与 EnumValueResolver 契约——源侧 documentation/best-practices/ 的 repository-design / application-collaboration / aggregate-design 三篇补「save 删除意图优先」与「clearWorkUnitState 复位删除标记」，重蒸馏 bp.repository-design / bp.application-collaboration / bp.aggregate-design（kb.hard-constraints 因源集合哈希漂移仅刷 sha，无内容过时）；kb.api-contract 补 EnumValueResolver 完整 Tier-2 方法签名（构造 / 注册 / 解析）。计划与验收见 docs/design/agent-skills/kb-deletion-semantics-enumvalueresolver-closure-v01.md。 v3.1（2026-11-08）：TypeHandler 声明/装配分离入 KB —— 源侧 documentation/best-practices/ 的 mybatis-config / mysql-config / postgresql-config 三篇改写，框架源码新增 TypeHandlerDeclaration / TypeHandlerAssembler / DddMybatisTypeHandlerAutoConfiguration 并调整 CollectionMapping / ListTypeHandler；落地：① 重蒸馏 bp.mysql-config / bp.mybatis-config / bp.postgresql-config（唯一 TypeHandlerContext、列标签即契约、启动期 fail-fast、方言探测），三卡卡头统一为已发布 2.1.0；② kb.api-contract 头部口径归位（v3.1 / 2.1.0），IRepository.save 补删除意图优先，MyBatis 段补 CollectionMapping / ListTypeHandler / 自动配置类全限定契约；③ bp.projection-api 头部版本口径修正（正文签名经逐行核实无变更）；④ ddd-infra-config 读卡口径与检查清单同步；⑤ kb/README.md 与 agent-skills/README.md 版本行追平。同期 core 变更：IRepository.save 删除意图优先（isEntityDelete → remove，早于 isNew → insert），AggregateRoot.clearWorkUnitState 复位删除标记。源侧 repository-design / application-collaboration 未同步该语义，按卡⊂源纪律本轮不改其卡，见计划 §8。计划与验收见 docs/design/agent-skills/kb-typehandler-declaration-closure-v01.md。 v3.0（2026-11-08）：投影领域类型解耦入 KB —— 反馈指「写聚合值对象被同聚合投影引用无规范」，核实为缺口（E3 只覆盖枚举、投影设计无值对象禁令，S6 不拦截 S7 无依据）。落地：① documentation/best-practices/projection-design.md 四处内嵌补句（§3 字段规则表新增「领域类型禁用」行并补嵌套对象句、§4.2 提示块新增「投影字段禁用领域值对象/子实体/聚合根」条、§4.6 条件族补禁用条、反模式表增 1 行），不新增章节；② design-doc-read-template.md 三处同步（硬规则「领域类型禁用」、反例、质量自检 4）；③ kb.hard-constraints 源登记由 11 篇扩为 12 篇（追加 projection-design.md）使 E4 卡⊂源成立，E 表新增 E4（投影读模型字段——含嵌套子投影静态类/行投影/查询条件族/跨聚合子投影——禁用领域模型类型（值对象/子实体/聚合根），一律展开扁平基础类型；枚举仍按 E3；判定方法 + 存量降级仿约束 15：只对新建类阻断，存量 Advisory 走 accepted.md），E 节标题改「出入参与投影层类型边界规则」；④ bp.projection-design / bp.projection-api / bp.design-doc-read-template 随源重蒸馏；⑤ 技能侧「E1~E3」硬编码统一为「E 系列」（ddd-aggregate-create / ddd-aggregate-extend / ddd-code-review / ddd-projection-create / ddd-kb-consult / ddd-reviewer / A4-A5-walkthrough），ddd-projection-create 与 ddd-code-review 补 E4 核对。决策：E4 覆盖条件族/行投影/跨聚合子投影，无豁免（2026-11-08 确认）。计划与验收见 docs/design/agent-skills/projection-domain-type-decoupling-v01.md。 v2.9（2026-11-05）：应用服务层与订阅侧约束入 KB —— 硬约束新增 16（应用服务落点与注入白名单）/ 17（订阅三要素与同聚合绑定）；`kb.hard-constraints` 的源登记由过程文档 `docs/design/ai/aggregate-generator-landing-design.md` 改绑为 11 篇 best-practices 的 code-tree 集合（源只能是 documentation/best-practices/，过程文档不作源）；落点判据表由 13 行扩至 25 行（覆盖 domain / application / infrastructure 四层），骨架树补 action/ compensation/ requirement/ projection/query/ 并删去 service/ 的 @Service 断言；四张卡随源重蒸馏（bp.aggregate-structure / bp.application-collaboration / bp.event-subscriber-pattern / bp.domain-service）；源侧为内嵌补句 6 处 + 反模式表增 6 行，不新增章节。计划与验收见 docs/design/agent-skills/application-layer-constraint-closure-v01.md。 v2.8（2026-11-02）：包落点入硬约束 —— 反馈指「参数对象包落点 KB 未落地致返工」，核实为**送达失败而非规则缺失**（param/ 约定早已存在于 aggregate-structure 源文档、landing-design §4.1/§6 与 scaffold 骨架，但 S4 读单缺该卡、且被引用的 bp/aggregate-design §1 只给 4 项残缺树）。落地四步：① documentation/best-practices/aggregate-structure.md 新增 §3.1「类类型 → 包落点判据表」为唯一权威（双条件：类型 + 所在层，不得只看 IParamObject——应用层 Input 亦实现该接口，若按接口判据会被搬进领域层）；② bp/aggregate-design 卡 §1 残缺包树删除并改指向权威（消除双源，同时闭合 event/ enums/ valueobject/ 等 6 个同类空洞），其源文档 §3.4 补包落点句使卡⊂源成立；③ kb/hard-constraints.md 与其源 aggregate-generator-landing-design.md §5 同步新增约束 15（存量降级：只对新建/本轮新增类判阻断，其余记 Advisory 不阻断，项目现状走 ④ accepted.md），S7 与 ddd-reviewer 各加「包落点」核对行；④ 计数解耦——散落 8 文件的「14 条」改为「全量硬约束（条数以该卡为准）」，避免下次加约束再改十几处；附带收口：design-doc-write-template 的「Input 一律 implements IParamObject」改为固定落 application/{agg}/input/ 且接口不决定落点，文档站 project-structure.md 参数对象命名 *Param 统一为 *Data，卡内互引一律去小节号（历史坑：aggregate-structure 指 aggregate-design §3.4，而卡内参数对象在 §3.2）。计划与验收见 docs/design/agent-skills/kb-package-landing-closure-v01.md。 v2.7（2026-11-02）：标识两模式入 KB —— 源 commit 4fcc562 改写 documentation/best-practices/aggregate-database-design.md §5.1/§5.3/§7（聚合根与子实体标识支持模式一：{聚合名}_id 为 AUTO_INCREMENT 主键且直接充当 entityId，ID 后生成，靠 MyBatis useGeneratedKeys + keyProperty=\"entityId\" 回填，插入必须先主表后子表；模式二：物理 id 自增主键 + {聚合名}_id 唯一索引，ID 由应用层/IdSegmentMapper 落库前生成，插入顺序无约束；逻辑外键不受模式影响），bp.aggregate-database-design 据此重蒸馏（§5 标识两模式 + 最小差异 SQL、§6 标识模式决定整存整取顺序）；api-contract 坐标段补红线「框架仓 pom 当前为开发版 2.2.0-SNAPSHOT（未发中央仓），消费方坐标一律取已发布的 2.1.0，不得由 pom 反推」（framework_version 仍按已发布口径 2.1.0）；下游 ddd-infra-config §3.4 读卡章节号由 §4 修正为 §5，并将「写死单一主键口径」改为「先与用户确认标识模式」，自检项同步。待验证残留：模式一回填依赖 protected setEntityId 的反射可访问性，尚未实测，见 agent-skills/KB-REBUILD-PLAN.md §7。 v2.6（2026-11-01）：坐标重验 + ④ 入 KB + 卡口硬化——api-contract Maven 坐标改为真实值 com.pragmatic-ddd:*:2.1.0（groupId 已于 42eb8c1 迁移、2.1.0 于 2026-10-30 发 Central），并声明 groupId ≠ 包前缀、artifactId 以 pragmatic-ddd-bom 的 dependencyManagement 为唯一权威；清除不存在的 pragmatic-ddd-outbox 模块名（Outbox 是 mybatis 内置能力）；新增 bp.design-doc-accepted（v2.5 新增的源文档当时未收口，本次补齐源↔卡↔技能三层，design-doc-workspace.sh 同步预置 aggregates/{agg}/ 目录）；bp.design-doc-template 重蒸馏纳入 ④ 与编号对照；verify-kb.sh 重写为哈希引擎：区分 STALE / BROKEN / UNSEEDED / PRODUCT DRIFT，支持 source_kind=code-tree（源码与 pom 变更即标 STALE），不再静默跳过缺源，全部 37 张卡的 source_sha 与 product_sha 已回填；derive-kb.sh 改为转发，单一实现。见 docs/design/agent-skills/agent-skills-kb-consistency-remediation-v01.md。 v2.5（2026-11-01）：设计文档体系改为「一轮三件套 + 轮次」——取消聚合事实文档（bp.design-doc-facts 退役，现状一律以代码为准，每轮按固定勘察清单现读）；① 语义 / ② 写聚合 / ③ 读投影 文件名加 -V{NN} 后缀、不再覆盖写；三件套固定产出（取消 G3/G4 点单）；一轮结束 = 代码落地 + 三条核对，落地后冻结（只允许文字勘误与 §10.6 实施备注）；§10.6 取消「实施偏差」，改「实施备注」；新增轮次判定三条判据（拿不准必问）与「glob + 取最大 V」解析规则。v2.4（2026-10-29）：设计文档交付改为闸门制（G1/G2 语义多轮迭代与定稿、G3/G4 写/读点单）+ 回流矩阵（业务口径回 ①，技术形态止于 ②③，逐级不跳档）+ 三份一致性校验；新增 bp.design-doc-template 卡作为流程权威。v2.3（2026-10-29）：设计文档落盘改为「需求目录制」——①②③ 落 `docs/design/changes/active/{需求}/{agg}/`（semantics / aggregate-design / projection-read），归档为整目录移到 `changes/archive/`；④ 落 `docs/design/aggregates/{agg}/facts.md`；项目前置条件清单落 `docs/design/prerequisites.md`；新增 scripts/design-doc-workspace.sh（init / new / archive / list）；纯技术改动可跳过语义文档。见 docs/design/agent-skills/文档产物目录规划-v2.md。v2.2（2026-10-29）：文档体系改为「三契约 + 一快照」——语义文档改为本次需求契约（验收后归档）+ 增量写法；新增 bp.design-doc-facts（聚合事实快照，从代码推导、每次实施后覆盖）。v2.1（2026-10-29）：设计文档体系改为三层（语义 → 写 → 读）——新增 bp.design-doc-semantics / bp.design-doc-prerequisites 两张卡；design-doc-write-template / read-template 按「11 节 / 6 节」新骨架重蒸馏（新增条件子节不删不重编号、元素级追溯、实施回填；读模板新增三读源：ES / Redis / 数据库直读与澄清机制）。v2.0（2026-10-28）：PostgreSQL 支持入 KB——新增 bp.postgresql-config 卡，重蒸馏 7 张 STALE 卡（value-object / repository-design 修正 final 方法描述；mysql / mybatis / outbox-config 同步 PG 拆分；design-doc 写 / 读模板改为「写法约定 + 编号连续骨架 + 无论证散文」）；api-contract 坐标钉死 2.1.0-SNAPSHOT 并新增「MyBatis TypeHandler 与方言」段（PgJdbcJsonValue / TypeHandlerContext / 语句常量等，依源码核验）。v1.9（2026-10-28）：新增异构数据同步事件契约 IDataSyncEvent / DataSyncAction / BaseDataSyncEvent，api-contract 补 3 条契约；documentation 十篇（core/domain-events、core/domain-modeling、core/repository、core/repository-write、core/projection-read，bp/projection-design、bp/event-subscriber-pattern、bp/aggregate-design、bp/repository-design、bp/event-modeling）同步「同步动作分流 / 删除→PURGE / 聚合缺失转 purge」语义，对应 bp 卡与 source_sha 重派生。v1.8（2026-10-26）：设计文档模板「三份合并为两份」，bp.design-doc-persistence-template 退役（关系表归写模板 §9、ES/Redis 归读模板 §4）。v1.7（2026-10-18）：全量语义重蒸馏。忽略 sha 一致，逐卡从 documentation/best-practices/ 与 pragmatic-ddd-core 源码重新蒸馏；29 张 bp 卡头部派生时间统一刷新为 2026-10-18；api-contract.md 经 code-explorer 依 core 源码全量核验（Tier-1/Tier-2 含 D1–D5 担忧点一致，无新增漂移）；hard-constraints.md / projection-api.md 同步刷新基线。覆盖：27 篇 best-practices 文档 + projection-api（core 源码）+ hard-constraints（多源聚合）+ api-contract（core 源码）= 30 张卡。v1.6：新增 bp.code-comment-specification 卡。v1.5：拆分配置知识（mysql-config 瘦身 + mybatis-config / outbox-config 补前置条件）。v1.4：重建自 documentation/best-practices/ 当前源，新增 kafka-config，重蒸馏 10 张 STALE 卡。v1.3：移除 examples/order/ 依赖，KB 自足。v1.2：钉死 Tier-2 精确方法签名。v1.1：补全全限定 import 子包并新增 bp/projection-api.md。CI 卡口：scripts/verify-kb.sh。",
+  "kb_version": "3.9",
+  "framework_version": "3.1.0-SNAPSHOT",
+  "generated_at": "2026-12-19",
+  "note": "v3.9（2026-12-19）：文档命名统一与 3.0 口径入 KB —— 源侧 documentation/best-practices/ 27 篇完成命名/落位口径统一（规则容器/注册表 {Agg}Rule/{Agg}RuleRegistry + public init()、消息码聚合前缀、execute 模板内置校验且不重复调用、外部校验契约只取数转 RuleCheckResult；仓储三层端口注入 I{Agg}Repository、应用层/规则容器只注端口；IDependency 实现按目标落位（跨应用边界→infrastructure/dependency/{agg}/、同应用内聚合→application/{agg}/dependency/）、实现只封装转发、读聚合三类场景、直注 vs 端口判别；业务事件带判断所需少量值、写入回源、不带整份快照、不代发他聚合事实；广播订阅者落 infrastructure/broadcast/{agg}/、{Agg}{动作}BroadcastSubscriber 命名、别名 {动作}-on-{触发事件} 全局唯一常量类、显式 registerSubscriber 不进 {Agg}EventSubscriberRegistry；物化版本由 源.sync(aggregate) 以 aggregate.getOldVersion() 写入；枚举允许 String code + 选型判据；IParamObject ≥4 或成组；注释命中必写/未命中不写；轮次 -V{NN}；事务由执行器经 TransactionOperations 编程式开启、仓储/聚合不加 @Transactional；Outbox 序列化器随总线、eager 有界池）。框架侧 3.0.0 于 2026-12-04 发布（tag v3.0.0），pom 为开发版 3.1.0-SNAPSHOT；KB 暂不收录开发版新增能力。落地：重蒸馏 27 张 STALE bp 卡 + 头部时间/版本刷新；bp.projection-api 复核签名未变仅刷头（派生 2026-12-19 / 3.1.0-SNAPSHOT）；kb.hard-constraints 修正 2/3/7/12/16/17 并新增 20~27，源登记 13 → 15 篇（追加 dependency-declaration.md / broadcast.md）；kb.api-contract 头部与 §0 坐标口径升至已发布 3.0.0（开发版 3.1.0-SNAPSHOT 仅作仓库版本说明、不收录其新增能力），tryExecute 措辞与检索器异常口径同步；技能侧 ddd-aggregate-create/extend/code-review/projection-create/infra-config/kb-consult/scaffold/modeling-guide 统一新口径；kb/README.md 与 agent-skills/README.md 版本行追平 v3.9。本轮未重跑 A7。计划与验收见 docs/design/agent-skills/kb-v3.9-rebuild-plan.md。此前历史：A7 零上下文实验通过（2026-12-02）：7 轮飞轮后，零上下文 agent 生成 4 文件（OrderRepository / OrderEventSubscriberRegistry / OrderEventTopicConfig / RocketMqManagerFactory），mvn compile EXIT=0 且 [KB缺口] 为无；缺口全部在 api-contract / BP 卡内闭合，未改框架源码。详见 A4-A5-walkthrough.md §8。 版本口径更正：KB 内容跟踪 main（2.3.0-SNAPSHOT），framework_version 记为 2.3.0-SNAPSHOT；Maven 消费坐标仍取已发布 2.2.0，2.2.0 依赖下不可使用 2.3.0 新增符号（扇出根、RocketMQ 协议子包与消费规格 SPI、ConfigurableTopicResolver 批量分组、TrackedList 四桶 API）。 v3.8（2026-12-02）：单根分发与 RocketMQ 双协议入 KB。源侧自 v3.7 起累计变更：event-subscriber-pattern 新增 §4.5 / §5.11（registerFanoutRoot 必须先于首个订阅者、_root_ / __dispatch__ 保留别名、仅 MQ 管理器生效、initTopics 校验扇出拓扑与分发 topic）；event-manager-config 补单根分发对比行；rocketmq-config / kafka-config 补扇出根约束与反模式；aggregate-database-design 的 TrackedList 口径补基线桶与 UPDATE；outbox-config 删除已不存在的 OutboxConfig.java 行号引用。重蒸馏 9 张 STALE 卡：bp.event-subscriber-pattern / bp.event-manager-config / bp.rocketmq-config / bp.kafka-config 补扇出根；bp.aggregate-database-design 同步四桶；bp.outbox-config 刷卡头；kb.hard-constraints 新增按需约束 19（扇出根，仅声明 registerFanoutRoot 的项目判阻断）；kb.api-contract 依源码补 IEventRegistry.registerFanoutRoot、AbstractMQEventManager 扇出 / 诊断扩展点、RocketMQ 协议子包 remoting / grpc 与 RemotingConsumerSpec / IRemotingConsumerSpecProvider / SharedRemotingConsumerSpecProvider / ConsumerSpec / IConsumerSpecProvider / SharedConsumerSpecProvider、Spring Boot 自动装配拆 Common / Remoting / gRPC 三块并补 protocol 开关；bp.projection-api 复核投影签名自 2026-11-08 未变，卡头升至 2.2.0。 v3.7（2026-11-29）：文档站审计后同步 3 张卡 —— 起因是 documentation/core 与 best-practices 对源核验发现 core 四篇漂移（change-tracking 仍写三桶 + TrackedMap 三泛型/.get() 不存在；repository / repository-write 的 save 漏删除意图优先；configuration 示例指向不存在的 ISpringConfigurationSource），已全部修正；其中 3 篇 best-practices 是卡源，故本轮回流 KB：① bp.projection-design 补「四个检索器 SPI 无 criteriaType/projectionType 元数据方法」约束与反模式行，卡头口径由开发版 2.1.0-SNAPSHOT 纠正为已发布 2.2.0；② bp.rocketmq-config / bp.kafka-config 各补「订阅登记不在此处：框架不扫描、无自动注册，须显式 IEventRegistry.registerSubscriber」红线（源侧删去不存在的 EventRegistry + registerEventManager 叙述），kafka 卡头派生时间刷新；③ kb.hard-constraints 因源集合哈希漂移仅刷 sha，E 表无变更。 v3.6（2026-11-29）：api-contract 依 2.2.0 源码重蒸馏 —— 修正三处硬漂移：SpringTransactionOperations / SpringOutboxStatementExecutor 由「用户自备」更正为框架类（io.pragmatic.ddd.springboot.bridge）；RocketMqConfig 为臆造符号，更正为 RocketMqProperties.bind(source) / RocketMqConfiguration；坐标口径由 2.1.0 升至已发布 2.2.0（开发版 2.3.0-SNAPSHOT 不入消费方坐标）。新增四组签名表：领域服务与外部需求（DomainService 注解四类 + IExternalRequirement）、Outbox/补偿/对账（compensation 与 reconciliation 关键类）、配置与 MQ（IConfigurationSource / IConfigurationContext / AbstractConfiguration / RocketMq* / Kafka*）、Spring Boot 自动装配（9 个 AutoConfiguration + 5 个 bridge 类）；去重精简：删除累积 1.7 KB 单行变更日志、合并重复的坐标红线、TrackedList 四桶由 16 行压至 7 行（行为语义归 bp.repository-design）、验证签名方法收敛为 3 步。同批修正 bp.rocketmq-config / bp.outbox-config 与两份源文档。 v3.5（2026-11-26）：TrackedList 四桶入 KB —— 源侧 repository-design 与 aggregate-database-design 改写：子集合差量由三桶改四桶（基线/新增/更新/删除），仓储消费 getRemovedItems 发 DELETE、getUpdatedItems + getAppendedItems 发 upsert（模式二）或批量 UPDATE/INSERT（模式一），顺序 DELETE → UPDATE → INSERT；改一行发 UPDATE（replace / alignWith）不重写 created_at / created_by；update(old,new) 废弃；替换不改变元素顺序；子实体推荐模式二（id 预生成）。重蒸馏 bp.repository-design、kb.api-contract（TrackedList 行按源码重蒸馏为四桶语义，补 replace / removeById / alignWith / getUpdatedItems / hasPendingChanges，update(old, new) 标 @Deprecated，移除源码已删的 removeItems(Predicate)，补四桶抵消/顺序/惰性物化专节与 replace 未知 id 路由契约：不在基线且不在任何桶 → 新增、不落更新桶，实现已于 2026-11-28 对齐；物理换行后 append / replace 同 id 改待插入行、删除桶保持）。 v3.4（2026-11-26）：读投影模板 v3 追问链重排入 KB —— 源侧 design-doc-read-template 由「概述/投影整体/静态结构/读源结构/构建同步/查询设计」重排为「查询清单 → 读服务 → 投影与条件 → 读源与存储 → 数据同步 → 一致性与兜底」：读服务提到 §2、§4 与 §5 分章（结构 vs 灌入不越界）、裁剪器归 §2.4、版本语义上收 §6.1、分页只在 §3.3；新增四个可读性装置（阅读路线表 / 本节回答 / Q 编号穿线 / 主线 Q）与 K1–K3 可读性自检（不计入 21 条设计约束）；重蒸馏 bp.design-doc-read-template，bp.design-doc-template 落地核对依据改 ③ §2.1 + §2.2；design-doc-template 源侧补 §6.1 旧新对照；ddd-projection-create 取料表与 ddd-design-doc 步骤 9/验收 11 同步。 v3.3（2026-11-17）：分层多模块分包入 KB —— 新增源文档 documentation/best-practices/multi-module-layout.md 与派生卡 bp.multi-module-layout（仅「按层拆分」轴：domain/application/infrastructure/controller 各一模块 + bootstrap 装配模块；同根包规则使包首段 → 模块一一映射；模块依赖矩阵为该主题唯一权威）；hard-constraints 约束 9 升级为源码级 + 模块 pom 级双检并新增约束 18（模块依赖方向，判据取本卡矩阵），其 source_globs 追加该源文档；aggregate-structure 源与卡各补一句指向（防双源）；project-structure §5 由 5 行目录树收口为指向新文档。未提供自适应方案：本卡只钉死一套矩阵，避免生成期摇摆。 v3.2（2026-11-08）：补齐 core 删除语义入源与 EnumValueResolver 契约——源侧 documentation/best-practices/ 的 repository-design / application-collaboration / aggregate-design 三篇补「save 删除意图优先」与「clearWorkUnitState 复位删除标记」，重蒸馏 bp.repository-design / bp.application-collaboration / bp.aggregate-design（kb.hard-constraints 因源集合哈希漂移仅刷 sha，无内容过时）；kb.api-contract 补 EnumValueResolver 完整 Tier-2 方法签名（构造 / 注册 / 解析）。计划与验收见 docs/design/agent-skills/kb-deletion-semantics-enumvalueresolver-closure-v01.md。 v3.1（2026-11-08）：TypeHandler 声明/装配分离入 KB —— 源侧 documentation/best-practices/ 的 mybatis-config / mysql-config / postgresql-config 三篇改写，框架源码新增 TypeHandlerDeclaration / TypeHandlerAssembler / DddMybatisTypeHandlerAutoConfiguration 并调整 CollectionMapping / ListTypeHandler；落地：① 重蒸馏 bp.mysql-config / bp.mybatis-config / bp.postgresql-config（唯一 TypeHandlerContext、列标签即契约、启动期 fail-fast、方言探测），三卡卡头统一为已发布 2.1.0；② kb.api-contract 头部口径归位（v3.1 / 2.1.0），IRepository.save 补删除意图优先，MyBatis 段补 CollectionMapping / ListTypeHandler / 自动配置类全限定契约；③ bp.projection-api 头部版本口径修正（正文签名经逐行核实无变更）；④ ddd-infra-config 读卡口径与检查清单同步；⑤ kb/README.md 与 agent-skills/README.md 版本行追平。同期 core 变更：IRepository.save 删除意图优先（isEntityDelete → remove，早于 isNew → insert），AggregateRoot.clearWorkUnitState 复位删除标记。源侧 repository-design / application-collaboration 未同步该语义，按卡⊂源纪律本轮不改其卡，见计划 §8。计划与验收见 docs/design/agent-skills/kb-typehandler-declaration-closure-v01.md。 v3.0（2026-11-08）：投影领域类型解耦入 KB —— 反馈指「写聚合值对象被同聚合投影引用无规范」，核实为缺口（E3 只覆盖枚举、投影设计无值对象禁令，S6 不拦截 S7 无依据）。落地：① documentation/best-practices/projection-design.md 四处内嵌补句（§3 字段规则表新增「领域类型禁用」行并补嵌套对象句、§4.2 提示块新增「投影字段禁用领域值对象/子实体/聚合根」条、§4.6 条件族补禁用条、反模式表增 1 行），不新增章节；② design-doc-read-template.md 三处同步（硬规则「领域类型禁用」、反例、质量自检 4）；③ kb.hard-constraints 源登记由 11 篇扩为 12 篇（追加 projection-design.md）使 E4 卡⊂源成立，E 表新增 E4（投影读模型字段——含嵌套子投影静态类/行投影/查询条件族/跨聚合子投影——禁用领域模型类型（值对象/子实体/聚合根），一律展开扁平基础类型；枚举仍按 E3；判定方法 + 存量降级仿约束 15：只对新建类阻断，存量 Advisory 走 accepted.md），E 节标题改「出入参与投影层类型边界规则」；④ bp.projection-design / bp.projection-api / bp.design-doc-read-template 随源重蒸馏；⑤ 技能侧「E1~E3」硬编码统一为「E 系列」（ddd-aggregate-create / ddd-aggregate-extend / ddd-code-review / ddd-projection-create / ddd-kb-consult / ddd-reviewer / A4-A5-walkthrough），ddd-projection-create 与 ddd-code-review 补 E4 核对。决策：E4 覆盖条件族/行投影/跨聚合子投影，无豁免（2026-11-08 确认）。计划与验收见 docs/design/agent-skills/projection-domain-type-decoupling-v01.md。 v2.9（2026-11-05）：应用服务层与订阅侧约束入 KB —— 硬约束新增 16（应用服务落点与注入白名单）/ 17（订阅三要素与同聚合绑定）；`kb.hard-constraints` 的源登记由过程文档 `docs/design/ai/aggregate-generator-landing-design.md` 改绑为 11 篇 best-practices 的 code-tree 集合（源只能是 documentation/best-practices/，过程文档不作源）；落点判据表由 13 行扩至 25 行（覆盖 domain / application / infrastructure 四层），骨架树补 action/ compensation/ requirement/ projection/query/ 并删去 service/ 的 @Service 断言；四张卡随源重蒸馏（bp.aggregate-structure / bp.application-collaboration / bp.event-subscriber-pattern / bp.domain-service）；源侧为内嵌补句 6 处 + 反模式表增 6 行，不新增章节。计划与验收见 docs/design/agent-skills/application-layer-constraint-closure-v01.md。 v2.8（2026-11-02）：包落点入硬约束 —— 反馈指「参数对象包落点 KB 未落地致返工」，核实为**送达失败而非规则缺失**（param/ 约定早已存在于 aggregate-structure 源文档、landing-design §4.1/§6 与 scaffold 骨架，但 S4 读单缺该卡、且被引用的 bp/aggregate-design §1 只给 4 项残缺树）。落地四步：① documentation/best-practices/aggregate-structure.md 新增 §3.1「类类型 → 包落点判据表」为唯一权威（双条件：类型 + 所在层，不得只看 IParamObject——应用层 Input 亦实现该接口，若按接口判据会被搬进领域层）；② bp/aggregate-design 卡 §1 残缺包树删除并改指向权威（消除双源，同时闭合 event/ enums/ valueobject/ 等 6 个同类空洞），其源文档 §3.4 补包落点句使卡⊂源成立；③ kb/hard-constraints.md 与其源 aggregate-generator-landing-design.md §5 同步新增约束 15（存量降级：只对新建/本轮新增类判阻断，其余记 Advisory 不阻断，项目现状走 ④ accepted.md），S7 与 ddd-reviewer 各加「包落点」核对行；④ 计数解耦——散落 8 文件的「14 条」改为「全量硬约束（条数以该卡为准）」，避免下次加约束再改十几处；附带收口：design-doc-write-template 的「Input 一律 implements IParamObject」改为固定落 application/{agg}/input/ 且接口不决定落点，文档站 project-structure.md 参数对象命名 *Param 统一为 *Data，卡内互引一律去小节号（历史坑：aggregate-structure 指 aggregate-design §3.4，而卡内参数对象在 §3.2）。计划与验收见 docs/design/agent-skills/kb-package-landing-closure-v01.md。 v2.7（2026-11-02）：标识两模式入 KB —— 源 commit 4fcc562 改写 documentation/best-practices/aggregate-database-design.md §5.1/§5.3/§7（聚合根与子实体标识支持模式一：{聚合名}_id 为 AUTO_INCREMENT 主键且直接充当 entityId，ID 后生成，靠 MyBatis useGeneratedKeys + keyProperty=\"entityId\" 回填，插入必须先主表后子表；模式二：物理 id 自增主键 + {聚合名}_id 唯一索引，ID 由应用层/IdSegmentMapper 落库前生成，插入顺序无约束；逻辑外键不受模式影响），bp.aggregate-database-design 据此重蒸馏（§5 标识两模式 + 最小差异 SQL、§6 标识模式决定整存整取顺序）；api-contract 坐标段补红线「框架仓 pom 当前为开发版 2.2.0-SNAPSHOT（未发中央仓），消费方坐标一律取已发布的 2.1.0，不得由 pom 反推」（framework_version 仍按已发布口径 2.1.0）；下游 ddd-infra-config §3.4 读卡章节号由 §4 修正为 §5，并将「写死单一主键口径」改为「先与用户确认标识模式」，自检项同步。待验证残留：模式一回填依赖 protected setEntityId 的反射可访问性，尚未实测，见 agent-skills/KB-REBUILD-PLAN.md §7。 v2.6（2026-11-01）：坐标重验 + ④ 入 KB + 卡口硬化——api-contract Maven 坐标改为真实值 com.pragmatic-ddd:*:2.1.0（groupId 已于 42eb8c1 迁移、2.1.0 于 2026-10-30 发 Central），并声明 groupId ≠ 包前缀、artifactId 以 pragmatic-ddd-bom 的 dependencyManagement 为唯一权威；清除不存在的 pragmatic-ddd-outbox 模块名（Outbox 是 mybatis 内置能力）；新增 bp.design-doc-accepted（v2.5 新增的源文档当时未收口，本次补齐源↔卡↔技能三层，design-doc-workspace.sh 同步预置 aggregates/{agg}/ 目录）；bp.design-doc-template 重蒸馏纳入 ④ 与编号对照；verify-kb.sh 重写为哈希引擎：区分 STALE / BROKEN / UNSEEDED / PRODUCT DRIFT，支持 source_kind=code-tree（源码与 pom 变更即标 STALE），不再静默跳过缺源，全部 37 张卡的 source_sha 与 product_sha 已回填；derive-kb.sh 改为转发，单一实现。见 docs/design/agent-skills/agent-skills-kb-consistency-remediation-v01.md。 v2.5（2026-11-01）：设计文档体系改为「一轮三件套 + 轮次」——取消聚合事实文档（bp.design-doc-facts 退役，现状一律以代码为准，每轮按固定勘察清单现读）；① 语义 / ② 写聚合 / ③ 读投影 文件名加 -V{NN} 后缀、不再覆盖写；三件套固定产出（取消 G3/G4 点单）；一轮结束 = 代码落地 + 三条核对，落地后冻结（只允许文字勘误与 §10.6 实施备注）；§10.6 取消「实施偏差」，改「实施备注」；新增轮次判定三条判据（拿不准必问）与「glob + 取最大 V」解析规则。v2.4（2026-10-29）：设计文档交付改为闸门制（G1/G2 语义多轮迭代与定稿、G3/G4 写/读点单）+ 回流矩阵（业务口径回 ①，技术形态止于 ②③，逐级不跳档）+ 三份一致性校验；新增 bp.design-doc-template 卡作为流程权威。v2.3（2026-10-29）：设计文档落盘改为「需求目录制」——①②③ 落 `docs/design/changes/active/{需求}/{agg}/`（semantics / aggregate-design / projection-read），归档为整目录移到 `changes/archive/`；④ 落 `docs/design/aggregates/{agg}/facts.md`；项目前置条件清单落 `docs/design/prerequisites.md`；新增 scripts/design-doc-workspace.sh（init / new / archive / list）；纯技术改动可跳过语义文档。见 docs/design/agent-skills/文档产物目录规划-v2.md。v2.2（2026-10-29）：文档体系改为「三契约 + 一快照」——语义文档改为本次需求契约（验收后归档）+ 增量写法；新增 bp.design-doc-facts（聚合事实快照，从代码推导、每次实施后覆盖）。v2.1（2026-10-29）：设计文档体系改为三层（语义 → 写 → 读）——新增 bp.design-doc-semantics / bp.design-doc-prerequisites 两张卡；design-doc-write-template / read-template 按「11 节 / 6 节」新骨架重蒸馏（新增条件子节不删不重编号、元素级追溯、实施回填；读模板新增三读源：ES / Redis / 数据库直读与澄清机制）。v2.0（2026-10-28）：PostgreSQL 支持入 KB——新增 bp.postgresql-config 卡，重蒸馏 7 张 STALE 卡（value-object / repository-design 修正 final 方法描述；mysql / mybatis / outbox-config 同步 PG 拆分；design-doc 写 / 读模板改为「写法约定 + 编号连续骨架 + 无论证散文」）；api-contract 坐标钉死 2.1.0-SNAPSHOT 并新增「MyBatis TypeHandler 与方言」段（PgJdbcJsonValue / TypeHandlerContext / 语句常量等，依源码核验）。v1.9（2026-10-28）：新增异构数据同步事件契约 IDataSyncEvent / DataSyncAction / BaseDataSyncEvent，api-contract 补 3 条契约；documentation 十篇（core/domain-events、core/domain-modeling、core/repository、core/repository-write、core/projection-read，bp/projection-design、bp/event-subscriber-pattern、bp/aggregate-design、bp/repository-design、bp/event-modeling）同步「同步动作分流 / 删除→PURGE / 聚合缺失转 purge」语义，对应 bp 卡与 source_sha 重派生。v1.8（2026-10-26）：设计文档模板「三份合并为两份」，bp.design-doc-persistence-template 退役（关系表归写模板 §9、ES/Redis 归读模板 §4）。v1.7（2026-10-18）：全量语义重蒸馏。忽略 sha 一致，逐卡从 documentation/best-practices/ 与 pragmatic-ddd-core 源码重新蒸馏；29 张 bp 卡头部派生时间统一刷新为 2026-10-18；api-contract.md 经 code-explorer 依 core 源码全量核验（Tier-1/Tier-2 含 D1–D5 担忧点一致，无新增漂移）；hard-constraints.md / projection-api.md 同步刷新基线。覆盖：27 篇 best-practices 文档 + projection-api（core 源码）+ hard-constraints（多源聚合）+ api-contract（core 源码）= 30 张卡。v1.6：新增 bp.code-comment-specification 卡。v1.5：拆分配置知识（mysql-config 瘦身 + mybatis-config / outbox-config 补前置条件）。v1.4：重建自 documentation/best-practices/ 当前源，新增 kafka-config，重蒸馏 10 张 STALE 卡。v1.3：移除 examples/order/ 依赖，KB 自足。v1.2：钉死 Tier-2 精确方法签名。v1.1：补全全限定 import 子包并新增 bp/projection-api.md。CI 卡口：scripts/verify-kb.sh。",
   "derivation": {
     "source_root": "documentation/best-practices/",
     "product_root": "agent-skills/kb/",
@@ -14,16 +14,16 @@
       "id": "bp.aggregate-design",
       "path": "bp/aggregate-design.md",
       "source": "documentation/best-practices/aggregate-design.md",
-      "source_sha": "41b277f3ab8a7e2824e6a3854e5b5599cad98906b4d38132c918d44952be5e52",
-      "product_sha": "a9b818b9cd460644dc23debbdec6ea87305a39aefdf1fc859983deadb0cd71d8",
+      "source_sha": "ea7a41a44b5da09aa8a0bde27751305d83d00619f2f88bcb2af1f083abcd05b8",
+      "product_sha": "095dae94fb61f584a63395212a54cc9cda7611c2c3af8a4315c816f2617dc0d2",
       "source_kind": "file"
     },
     {
       "id": "bp.aggregate-structure",
       "path": "bp/aggregate-structure.md",
       "source": "documentation/best-practices/aggregate-structure.md",
-      "source_sha": "00ee6cd303d9ceacbc8b0aa6ec565744eb6e45403e094e7e91cbaf7c94ec6494",
-      "product_sha": "42b522e70d32a1cc166946c900ac6ba72c5c7c397d50549b88fbf15dfcb064e7",
+      "source_sha": "a9e2994f2660c032f08abc43cbfa05d7ae867f99ce7145869d573861a3a94fbf",
+      "product_sha": "ac1eda29bfbfb62104842f168e44e6ec1bbb8ab8c66b6ed7ea23c4e6a268b2d2",
       "source_kind": "file"
     },
     {
@@ -38,24 +38,24 @@
       "id": "bp.entity-design",
       "path": "bp/entity-design.md",
       "source": "documentation/best-practices/entity-design.md",
-      "source_sha": "4d30d54f42a220d21b76b1f86a29c75de38820662c7be6c595213fd67f1fc325",
-      "product_sha": "721536b8d2a34a304b7fe5c310878e50956e8a963251bcdbe36cb8c5acc7f9a5",
+      "source_sha": "a5a224165a2997f9fcc54de758c9cc887a4eb24f5b9b537f87d6040c1742166c",
+      "product_sha": "d0d30d42cadd9df6a32f2c3813cb05a065480b389089b48006a2da2bd91d9a1d",
       "source_kind": "file"
     },
     {
       "id": "bp.value-object",
       "path": "bp/value-object.md",
       "source": "documentation/best-practices/value-object.md",
-      "source_sha": "b8469f874b7d24dbb57512cae99b657fef11a01b9633858d1c3737713bd76028",
-      "product_sha": "c62db054e5de8081e4018cdd3f0a2cd85da9709888f6cd7e4df4c6d0836d005d",
+      "source_sha": "699855571b9233ff59078d35c8ab300ec7cb951366495e499a9e84394bbab18e",
+      "product_sha": "c95519c7a613b17882e2868042e8eda9d7ba158d20b64c301e079121f55e84ac",
       "source_kind": "file"
     },
     {
       "id": "bp.enum-value",
       "path": "bp/enum-value.md",
       "source": "documentation/best-practices/enum-value.md",
-      "source_sha": "c6282be4f5aecf77d94a53a68051e4d59016e535a1254197058590602046794d",
-      "product_sha": "a32028aeba764e0713447c1c7a47dc79010441953ffdf5e676e7612069cad6b3",
+      "source_sha": "8f4f7a8c64e9e8172d131e72c27d4107672c91d6cda8df3b2b1e03f6173b5cf7",
+      "product_sha": "0150572af6156c02f9ff94033895686fbe577baa774bdc6110062186122e4518",
       "source_kind": "file"
     },
     {
@@ -70,88 +70,88 @@
       "id": "bp.registry-design",
       "path": "bp/registry-design.md",
       "source": "documentation/best-practices/registry-design.md",
-      "source_sha": "0fd99652d48287ff1b77862def44a5ea656e272eb79ef8dfc005e40688698529",
-      "product_sha": "dd408051eae7943dbf7955e00466b8121cb2b4426d9eb19a45ba0bf20254521a",
+      "source_sha": "8aa54ea22bcc743487599776207e1ceab8253c84ec3eb97fb043e0e3bc28410d",
+      "product_sha": "3b45eea5a43fe869dea27160146f7f53888c2fff64939cdaab77b2b1e4e53f40",
       "source_kind": "file"
     },
     {
       "id": "bp.order-rule-pattern",
       "path": "bp/order-rule-pattern.md",
       "source": "documentation/best-practices/order-rule-pattern.md",
-      "source_sha": "40bc082e1118d371611fb48281fbcef56186cfc7b73d831abaac113b1bf9abe9",
-      "product_sha": "1910def2cc1f8fe78b6852af5be9a30bd44da54b40dcd2429b6a781a6946595d",
+      "source_sha": "16ef663d0fcbd5f9031cd9236e13c2cc2e5da54f2a6b7f747d01a1c76479e201",
+      "product_sha": "a8cdf361dc8e27bec80849f53a494806598c9631c91d86e053a9f4da5c5bd3b0",
       "source_kind": "file"
     },
     {
       "id": "bp.event-modeling",
       "path": "bp/event-modeling.md",
       "source": "documentation/best-practices/event-modeling.md",
-      "source_sha": "c281d48501363bfb3b803d3fff376e8faffa6d504bba7082298258c3bafc914e",
-      "product_sha": "bceb0df90a7b387bfee66bc8d787e655811d952365e20585e853caee49120881",
+      "source_sha": "333aac8614bd55107162a7ef0894dac32fe6e4f157582acef9f30b3443bd52f8",
+      "product_sha": "f73ad3b545a1c3c780d49120e328e14068c5e7d0d072021e80b48449131a194c",
       "source_kind": "file"
     },
     {
       "id": "bp.event-subscriber-pattern",
       "path": "bp/event-subscriber-pattern.md",
       "source": "documentation/best-practices/event-subscriber-pattern.md",
-      "source_sha": "0157b523d38ccccb2b0bfc5ccc82931b7c057e8bf18d5f2b88c60b76d604256b",
-      "product_sha": "f73c9bb5dbf1637920da46120e1b8cde7c63070941243c94cc49dc7b4521d4ab",
+      "source_sha": "0d0e4ea6236303729dc3b5f9cda3836ddc8f9e1db9639e9952863260df651654",
+      "product_sha": "838011abe8be49c795513d905410b60bcce96a6b3a78359cac9b90c7584a804b",
       "source_kind": "file"
     },
     {
       "id": "bp.domain-service",
       "path": "bp/domain-service.md",
       "source": "documentation/best-practices/domain-service.md",
-      "source_sha": "6f3b032955b275f3780b895ce0d7350baba9e21565a12678c30930c152669a17",
-      "product_sha": "3c995232a9aa745e880065307866bf7304ea493efc442ebea955634c46a54e2e",
+      "source_sha": "bd96f11de7dd38230059e6212a2b179688ea20951d46ef5e1a1e4332a244ddd2",
+      "product_sha": "ee1a3d65762b6404b0c2f96743db5be59d6b95b3fe52cba005f6c95684e2a64f",
       "source_kind": "file"
     },
     {
       "id": "bp.application-collaboration",
       "path": "bp/application-collaboration.md",
       "source": "documentation/best-practices/application-collaboration.md",
-      "source_sha": "93eab9b3c6817c2519b5f980349a69d19a5cf96ea41e1303c31bea84299ebe23",
-      "product_sha": "c595ad195f45b30b1bd0b367a18d378104e0e2822e2734d566c50060c10fa91f",
+      "source_sha": "6058419dd0cf0b0b71c66381371ed4f6324e19cd0b9d99f6265722a9533a5816",
+      "product_sha": "896a5a6abcd0de1999fd2e8a2c49ae7f0835fcb88ba56e1701dfc487a523a991",
       "source_kind": "file"
     },
     {
       "id": "bp.repository-design",
       "path": "bp/repository-design.md",
       "source": "documentation/best-practices/repository-design.md",
-      "source_sha": "078b1afd5d4936c71d51b77e8abeeee164e70079ba9319de01b5f1dc672a5611",
-      "product_sha": "bdfbf68d0706a81cd0cab6bb25b6d3e2f8f1e5d4973d2d822eccf6e7da64007e",
+      "source_sha": "1623410d2bd4e78889206e9d801a170fe4b79bfb4791e2654ab13460ed441737",
+      "product_sha": "55ae0ac10376098c77f3e1e29018b640603454f8a5275a77bfdcf68da96b2b83",
       "source_kind": "file"
     },
     {
       "id": "bp.aggregate-database-design",
       "path": "bp/aggregate-database-design.md",
       "source": "documentation/best-practices/aggregate-database-design.md",
-      "source_sha": "9ec7107df39e1f928c434e48feb5f847eb374e822894859aa059b01c33f21b41",
-      "product_sha": "6fc2472e33fca6fddc8f10bc5fa3a604b255ccb4af5370562f9e1eac55eb323c",
+      "source_sha": "6d6f9a199453557888bc343c25c6be92c664b4b14388b61a63a29f60ead370cd",
+      "product_sha": "df7c1a4b24a9623e1fa62f84cbc78212d5dfeaee7a4d12959a6a8bbaebb1b3bf",
       "source_kind": "file"
     },
     {
       "id": "bp.projection-design",
       "path": "bp/projection-design.md",
       "source": "documentation/best-practices/projection-design.md",
-      "source_sha": "0be35e7966c7a52cf4a0a2ee0d376fb13bbc12fd46a77bfb6a8ae357fb9b3329",
-      "product_sha": "499537cc05ce4bde6abbc81fb0ced1064312e1d6fece560629fc543abbc01f10",
+      "source_sha": "174a2b7c87e3dd2b6a50dbaa11f5502f30dc80d79c457e7ad5acea30c367827a",
+      "product_sha": "9c1b60157c139d57e553108c4fd7cd27489040b8023a56459584a83bcde8cd9f",
       "source_kind": "file"
     },
     {
       "id": "bp.broadcast",
       "path": "bp/broadcast.md",
       "source": "documentation/best-practices/broadcast.md",
-      "source_sha": "f85cbd5a60682e2afbf5058af9e1ed380f244f1b452846eacc519219dcfdd9ea",
-      "product_sha": "e16ef1d0a0cee6bf9772953a834f90766888e395c23165a62fccefbb99b22058",
+      "source_sha": "034034717e2f38c2279bdf526384c0e516e2951d5171700aabc6f3b2863b2470",
+      "product_sha": "46643c6b3217fb25e016624dc634a101fe84976c6207097eb9474bc77bbbde5e",
       "source_kind": "file"
     },
     {
       "id": "bp.dependency-declaration",
       "path": "bp/dependency-declaration.md",
       "source": "documentation/best-practices/dependency-declaration.md",
-      "source_sha": "d1299d3d144b8514be65fe9d31fad525f2268aa4a5673677d37febb5d2400eef",
-      "product_sha": "1cd30679d9cf0da4db3363b32d831be733fa3a1ed931adcec533b1a5b8e774cd",
+      "source_sha": "03ae7a8cdd83818d54a0a644bfa81ab8986960fc80072be0e2fa97485b98062c",
+      "product_sha": "cc3b0127056dadb8ee95b472be881dfc0bece5d9e5c355c91172d85091230877",
       "source_kind": "file"
     },
     {
@@ -166,16 +166,16 @@
       "id": "bp.design-doc-write-template",
       "path": "bp/design-doc-write-template.md",
       "source": "documentation/best-practices/design-doc-write-template.md",
-      "source_sha": "d59cf5beeade4b26f620bfb451dd14d888024d61bf3725c10b5b06092a69f4fe",
-      "product_sha": "7e15f5df6ecc06f1a053a4f25a7fc59f3b9fd23978b92a7704956631cf824186",
+      "source_sha": "da65ca08487a3d1d38fed8580540f11be56dc3b885cdc2cc08e02c4098da4aec",
+      "product_sha": "68d6b4726261b55b85edf7218116c33027daf5f445a644d16645dc6a9329ca01",
       "source_kind": "file"
     },
     {
       "id": "bp.design-doc-read-template",
       "path": "bp/design-doc-read-template.md",
       "source": "documentation/best-practices/design-doc-read-template.md",
-      "source_sha": "fbf5f77d42b1582b8f316bb496b9f6b181adda152c91166248e7f43d0abc0503",
-      "product_sha": "b9f6e95359d002c0e4489b4479785283d04e1585aa08662f69777d23034fc4e3",
+      "source_sha": "ee3dfa828bd5867b9fad4a7a3c1a6db4e33984ed540670db5eef8fc9dafd1f88",
+      "product_sha": "4adc3afedfa19924c5818a0c09ec61ec5e7973a7a2ae6352417624e1d8962e65",
       "source_kind": "file"
     },
     {
@@ -190,8 +190,8 @@
       "id": "bp.design-doc-prerequisites",
       "path": "bp/design-doc-prerequisites.md",
       "source": "documentation/best-practices/design-doc-prerequisites.md",
-      "source_sha": "6e0dfa9c62d2095fc99dee92730556f9cfb5bdf80cb5ac666dec133085feb23b",
-      "product_sha": "523c2811923b10ce04a4ef1ef19c96ccc58862f5d53eeb8ebce0a7d7c784fe32",
+      "source_sha": "c8e16b788223c70b1fac64fb082585cec833fce5f1af14dd72987c8a8373c5d7",
+      "product_sha": "a19e7af0851fa6444e8647d0d1daad34e79fcc1ee519ef1ae2c1f7bae1f7b2e4",
       "source_kind": "file"
     },
     {
@@ -214,48 +214,48 @@
       "id": "bp.event-manager-config",
       "path": "bp/event-manager-config.md",
       "source": "documentation/best-practices/event-manager-config.md",
-      "source_sha": "b0506655a1b816d84d5df4bda1135391cfbc80fff8937dc2afbb245af5e8b330",
-      "product_sha": "7073e96d6ab99f5c054624fc91ff547c946ac14d73daa478873927a4e410b73c",
+      "source_sha": "e343e9dd0dadb9963f30acc33827280d373938d50825cf40fdcc944aac079d13",
+      "product_sha": "75356fd96d92ada51c5737978d741d5812c4f4d39a19f5aa9c26db298dfe1dbc",
       "source_kind": "file"
     },
     {
       "id": "bp.mysql-config",
       "path": "bp/mysql-config.md",
       "source": "documentation/best-practices/mysql-config.md",
-      "source_sha": "f6b0c51eff0640e939f06d288be29d7a1bd2a2c7d40ea71f56b229b68355fb56",
-      "product_sha": "3e5808be286045a4f303ccf21984bd16f4553a4da788e02a7e4ce952773c9598",
+      "source_sha": "d04eab8874d8ef20ae585c5ce41866eec2d8f4a157fee6c5d933007745ac75ea",
+      "product_sha": "7257dc07f58e2c5cbbbd52eab4fd677feef632c06d4c8756fa9800fab4ee82b2",
       "source_kind": "file"
     },
     {
       "id": "bp.mybatis-config",
       "path": "bp/mybatis-config.md",
       "source": "documentation/best-practices/mybatis-config.md",
-      "source_sha": "288d268982b0c35ed6d375bb5596fb922f4d9e1c3047fa05cae927f4e12009e0",
-      "product_sha": "364e274aec8eb2f1f242d546f46dba4dbd2aad9ee9ca6fad7f4cb279a194727d",
+      "source_sha": "9518fe25e08e8ef16e8b0dec7a7a6e500a3d0a7c72be3d8b159031bce4e8802a",
+      "product_sha": "f14e313386c8e8e0faa23797bee7fde02431994961584bd32ded5a2307b43ab0",
       "source_kind": "file"
     },
     {
       "id": "bp.outbox-config",
       "path": "bp/outbox-config.md",
       "source": "documentation/best-practices/outbox-config.md",
-      "source_sha": "f1969d4e7e8b9e8889165b9e0cd6595d99d8f29ad4108a072b55846c681d63a8",
-      "product_sha": "d69fddb49f78d308741ab38cdda221e1d81f3e93c19d366afd89377d741a5b53",
+      "source_sha": "8e00e88aa05588b31ba2be732dc8c232d994584c6ecf16214cfa6c608a6c42ab",
+      "product_sha": "c93856d7550f9aa937f1c31089f5b7ba77991a6d0d39cacbf4fa99c9b88b1a88",
       "source_kind": "file"
     },
     {
       "id": "bp.rocketmq-config",
       "path": "bp/rocketmq-config.md",
       "source": "documentation/best-practices/rocketmq-config.md",
-      "source_sha": "bc6469ca4d4a5b0d82f83fac7e315687ffeef1677d697cd3c4fd0c285ba48c9a",
-      "product_sha": "bb49ab33a5d57bd54c2db75603b2b49801d98fe362ab7009db7f0c04c0c5c2d0",
+      "source_sha": "a5a95df2d4db13da32899ec64d3dbe11156fb0c139f7dab1ef23ebd0e76b7b69",
+      "product_sha": "e88471a08b67d95d4d89ecb5e85a86f02565b36fea5660ebe5ff4064b3c6a020",
       "source_kind": "file"
     },
     {
       "id": "bp.kafka-config",
       "path": "bp/kafka-config.md",
       "source": "documentation/best-practices/kafka-config.md",
-      "source_sha": "646f83945abf4e234f3956df77833e6798b05b620acf6145f56e87937df4c1a8",
-      "product_sha": "3e778e33bb2cd8cf7ca73b7fe76e4a46916010e374183f3decc210b91f2db178",
+      "source_sha": "acaed343b49a6235188451f906cd92c66acd89c372a01d59aa770bc5d38d8729",
+      "product_sha": "e9286abaff77ed22cb3929f797422414dcb5cada22562ea1cf14b05915a99cc5",
       "source_kind": "file"
     },
     {
@@ -269,7 +269,7 @@
     {
       "id": "kb.hard-constraints",
       "path": "hard-constraints.md",
-      "source": "documentation/best-practices/ 11 篇集中蒸馏（清单见 source_globs）",
+      "source": "documentation/best-practices/ 15 篇集中蒸馏（清单见 source_globs）",
       "source_kind": "code-tree",
       "source_globs": [
         "documentation/best-practices/aggregate-design.md",
@@ -284,17 +284,19 @@
         "documentation/best-practices/application-collaboration.md",
         "documentation/best-practices/event-subscriber-pattern.md",
         "documentation/best-practices/projection-design.md",
-        "documentation/best-practices/multi-module-layout.md"
+        "documentation/best-practices/multi-module-layout.md",
+        "documentation/best-practices/dependency-declaration.md",
+        "documentation/best-practices/broadcast.md"
       ],
-      "source_sha": "5a6eb58166ad7bc7745b3db4296d9738d6a4a0884aab0c1120da72b36e1483ee",
-      "product_sha": "25204116c9ec17b21f4bc6fb9bd2b85780c95a5d1bd67cece06e036eceafe5bf"
+      "source_sha": "85ce028cca95c92e0ff429216e3d73c84ea7778dc2ff7a178f940cc9162d1757",
+      "product_sha": "c728f25631f49a9aefa020c0c1965eda3723711a1e118104eb7597741c3e80e6"
     },
     {
       "id": "kb.api-contract",
       "path": "api-contract.md",
       "source": "pragmatic-ddd framework sources (java + poms)",
-      "source_sha": "e09941b88731685650f59637f739ea4f9e09462cd9a0b3ff91bc5471f0dc79a3",
-      "product_sha": "d961d90b044a2577962abb700f90d2fca6c414dde9bc42395d37a714f1033b9e",
+      "source_sha": "c68344c29d6dd86bf53e6c3914e3895b1b3015211fefe16cb8f7344d80efa697",
+      "product_sha": "f227e9219fb8952e02c399d29eb21fc1a5cbe0f37c89ed29f085d2c65016e856",
       "source_kind": "code-tree",
       "source_globs": [
         "pragmatic-ddd-*/src/main/java/**/*.java",
@@ -306,8 +308,8 @@
       "id": "bp.projection-api",
       "path": "bp/projection-api.md",
       "source": "pragmatic-ddd-core repository/query/projection sources",
-      "source_sha": "4ac82402449ad325f1adb45f261dbc45504301b2c6f5ca6222ecbcc3e426c027",
-      "product_sha": "7b1c381e5662855cc5065d1694178360a858f4496c5681b692f9200611c8db33",
+      "source_sha": "16721e8f3609fd6e7b4925d5de5f30783277bd70dcb122902a904de4a2cd13a4",
+      "product_sha": "0dbbab088bad1b9cd99202922ac219564af3bce64d9ace253a3537ca9d019502",
       "source_kind": "code-tree",
       "source_globs": [
         "pragmatic-ddd-core/src/main/java/io/pragmatic/ddd/repository/**/*.java",
@@ -328,16 +330,16 @@
       "id": "bp.aggregate-evolution-design",
       "path": "bp/aggregate-evolution-design.md",
       "source": "documentation/best-practices/aggregate-evolution-design.md",
-      "source_sha": "ea8a512bf9dd2729b2a9ba176bc5e6c701ed794c2e1007c86ab82d1110bcce35",
-      "product_sha": "4745c7913b932e39a58789dba0cbb76982ae573ed54aa9146149881d8508afeb",
+      "source_sha": "c8f00a1b951e296fb4e63e94467d580157e502357d55079a5f4559a580daa940",
+      "product_sha": "88e3c6112267f789b9658d875430b7f19d7607229300418e59664ce7bc147dfa",
       "source_kind": "file"
     },
     {
       "id": "bp.code-comment-specification",
       "path": "bp/code-comment-specification.md",
       "source": "documentation/best-practices/code-comment-specification.md",
-      "source_sha": "5f22150be096a1198e15df48639c523ecc0bff2ae63c63ff5f69b99c0cb8ced2",
-      "product_sha": "446bff87bb7fdced1a25b90d89834928f8165d44737596169fe56fec3f8481be",
+      "source_sha": "a3703ecce6251f564898792240ddf11a74753be9fcf801710f68c71bd9356923",
+      "product_sha": "7fd7a6e71758c40ba41d72325199084e12e5e268ff99a53e710e2c520770ead0",
       "source_kind": "file"
     }
   ],

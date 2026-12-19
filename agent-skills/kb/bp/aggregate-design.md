@@ -1,6 +1,6 @@
 # BP 卡：聚合设计原则（aggregate-design）
 
-> 源：`documentation/best-practices/aggregate-design.md` · 派生时间：2026-11-02（§1 包结构树移除并归权威；参数对象落点补写） · 框架版本：2.1.0
+> 源：`documentation/best-practices/aggregate-design.md` · 派生时间：2026-12-19（规则容器/注册表命名、校验由模板触发、参数对象阈值 ≥4、内嵌值对象可持有） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 命名
 
@@ -57,7 +57,7 @@ public class Order extends AggregateRoot<Long> {
 
     @Override
     protected BrokenRuleRegistry brokenRuleRegistry() {
-        return OrderBrokenRuleRegistry.INSTANCE;
+        return OrderRuleRegistry.INSTANCE;
     }
 
     @Override
@@ -68,10 +68,10 @@ public class Order extends AggregateRoot<Long> {
 ```
 
 ### 3.1 充血方法两条铁律（硬约束 4）
-- **不做规则校验**：`if + throw` 守卫不放业务方法内；校验由 `satisfiesRule`/`EntityRule` 在合适时机触发。
+- **不做规则校验**：`if + throw` 守卫不放业务方法内；校验由规则容器统一触发——走 `execute()` 时模板第 2 步自动 `satisfiesRule` 并抛异常，应用服务方法不再手动调用；只有非模板路径（如只读试算）才自行「收集 → 抛异常」两步。
 - **不做数据组装与转换**：值对象、已转换字段由调用方/工厂（`EntityFactory`/`EntityUpdater`）组装好再传入；业务方法只做字段赋值与状态变更。
 
-### 3.2 参数对象 `IParamObject`（入参 >5 个或常成组出现时）
+### 3.2 参数对象 `IParamObject`（入参 ≥ 4 个或成组出现时）
 ```java
 @Data // 纯数据容器：加注解即可，无需手写构造；不继承领域基类、无业务逻辑
 public class OrderInitData implements IParamObject {
@@ -79,6 +79,7 @@ public class OrderInitData implements IParamObject {
     private int age;
 }
 ```
+**判定原则（可机械执行）**：入参 ≤ 3 个且为简单值可直接列参；**≥ 4 个一律封装为 `IParamObject` 数据容器**；参数成组出现（即使 ≤ 3 个，如同一业务对象的多字段）同样封装，避免后续加字段改签名。
 与值对象（`IValueObject`）区别：参数对象是入参载体、不持久化、等同性由 Lombok 生成；值对象是领域内可嵌入结构，判等是领域行为。
 
 **落包**：参数对象落 `domain/{agg}/param/`，**不落 `model/`**（硬约束 15）。同理：值对象不落 `param/`，应用层 Input 即使实现 `IParamObject` 也留在 `application/{agg}/input/`。
@@ -97,7 +98,8 @@ public class OrderInitData implements IParamObject {
 | 反模式 | 正确做法 |
 | --- | --- |
 | 大聚合根 | 拆小聚合，ID 引用 |
-| 跨聚合持对象引用 | 只持 ID（硬约束 13） |
+| 跨聚合持其他聚合根对象引用 | 只持 ID（硬约束 13）；聚合内嵌值对象（如 `Customer`）允许持有 |
+| 固定离散状态用裸 String 表达 | 用枚举值对象 `IEnumValue<T, 自身>`（见 `enum-value.md`） |
 | 聚合间直接调用 | 经领域事件解耦 |
 | 业务方法内 `if+throw` 守卫 | 上交规则容器（硬约束 4） |
 | 业务方法内做数据组装/转换 | 集中在 Factory/Updater/调用方 |

@@ -1,6 +1,6 @@
 # BP 卡：投影读设计文档模板（读模型）
 
-> 源：`documentation/best-practices/design-doc-read-template.md` · 派生时间：2026-11-26（v3 追问链重排） · 框架版本：2.1.0-SNAPSHOT
+> 源：`documentation/best-practices/design-doc-read-template.md` · 派生时间：2026-12-19（模板命名同步：`I{Agg}ESSource` / `{Agg}DataSyncEsProjectionHandle`；关联文档改 API 索引） · 框架版本：3.1.0-SNAPSHOT
 > 流程权威：`bp.design-doc-template`（一轮四阶段、落地核对、冻结、回流矩阵、一致性校验）。
 
 ## 1. 定位
@@ -67,6 +67,7 @@
 
 **读源结构（§4）**
 
+- 命名同步：ES 源端口 `I{Agg}ESSource`（存储缩写全大写；源实现 `{Agg}EsSource` / 投影器 `{Agg}EsProjector`），数据同步订阅者与接口 `{Agg}DataSyncEsProjectionHandle` / `I{Agg}DataSyncEsProjectionHandle`。
 - ES 索引名带版本（`{agg}_index_v1`），对外用别名；金额用 `scaled_float`，factor 与精度一致；子实体集合用 nested。
 - Redis `readVersion` 副本缺失返回 `0`（判 STALE→rebuild），**不返回 `-1`**；`-1` 只表示写模型不存在。
 - 每个源都要写「条件字段 → 存储字段或键 → 是否覆盖」的查询支撑对照；不覆盖当场回写 §3.2 或写侧 §7。

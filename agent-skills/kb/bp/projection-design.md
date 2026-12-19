@@ -1,6 +1,6 @@
 # BP 卡：投影读模型代码落地指南（projection-design）
 
-> 源：`documentation/best-practices/projection-design.md` · 派生时间：2026-11-29（补检索器 SPI 无元数据方法约束） · 框架版本：2.2.0
+> 源：`documentation/best-practices/projection-design.md` · 派生时间：2026-12-19（检索器异常口径收紧：仅 `ProjectionReducerNotFoundException`；仓储端口注入与别名同步） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 本质与角色（异构副本）
 
@@ -87,6 +87,7 @@ application/{agg}/      OrderWriteService / OrderReadService / service/（sync�
 
 - 写模型零改动：聚合根只经 `triggerDataSyncHook` 发数据同步事件。
 - 同步事件统一继承 `BaseDataSyncEvent`（`IDataSyncEvent`）：只带聚合标识 + `DataSyncAction`（`UPSERT`/`PURGE`），不携业务快照，不跨应用。
+- 检索异常口径：`ProjectionSearcherNotFoundException` 仅历史兼容、现设计下**不会抛出**（未支持查询族在编译期即失败）；只有 `ProjectionReducerNotFoundException` 表示读服务按目标子投影取 reducer 未命中（接线 bug，上抛不降级）；`getReducer` 未注册返回 `null`，由读服务决定是否抛。
 - 处理器必须按动作分流，且「聚合缺失」一律转 `源.purge(id)`；不得静默跳过——否则残留只能等对账兜底。
 - 源只承载一种索引级全量投影，泛型 `P` 编译期钉死；业务子投影由 `getReducer` 在 Java 内存产出。
 - 能力不对称合法：Redis 只 extends ById 族，调 `search`/`searchPage` 编译期失败。
@@ -112,7 +113,7 @@ application/{agg}/      OrderWriteService / OrderReadService / service/（sync�
 | 读服务把源/ProjectionSource 当入参 | 选源写方法体内，只暴露业务方法 |
 | 期望缓存未命中自动回退 ES | 需回退显式写；自愈走对账 |
 | 读服务注入 ES Client 拼 DSL | DSL 下沉源/条件工厂 |
-| 事件携带业务快照 | 只带聚合标识，`handleEvent` 内 `findById` |
+| 事件携带业务快照 | 业务事件只带判断所需少量值；数据同步事件只带聚合标识 + 动作；写入 / 物化前 `findById` 回源 |
 | `handleEvent` 不判动作直接 `sync` | 先判 `getDataSyncAction()`：`PURGE` → `purge(id)` |
 | 聚合查不到 `return` 静默跳过 | 转 `源.purge(id)`（物理删后的补偿消息） |
 | 业务方法里手工发 `PURGE` 事件 | `PURGE` 只由 `triggerDataSyncHook` 删除路径产生 |
@@ -125,7 +126,7 @@ application/{agg}/      OrderWriteService / OrderReadService / service/（sync�
 | 跨族传参（ListQuery→searchPage） | 编译期报错，Page 族字段全 Optional |
 | 条件用枚举类型 | 降级 `Integer`/`int` + 文案 `String` |
 | 投影字段直接引用领域值对象/子实体（如 `private Money amount`） | 展开为扁平基础类型，取值留在投影器内（E4）；条件族与行投影同判 |
-| 把 `*NotFoundException` 当「查不到」 | 接线 bug 上抛；`getReducer` 返回 null 由读服务抛 |
+| 把 `ProjectionReducerNotFoundException` 当「查不到」 | 接线 bug 上抛；`getReducer` 返回 null 由读服务显式抛（`ProjectionSearcherNotFoundException` 仅历史兼容，现设计下不会抛出） |
 | 读路径回源聚合根 | 只读副本，落后由对账修 |
 | resync 重放单条事件 | `findById→project→materialize` |
 | 投影用聚合根 Lombok 约定 | 投影用 `@Data` |

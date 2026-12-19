@@ -22,7 +22,7 @@ agent-skills/
 ├── ddd-design-doc/         ← 设计文档产出（一轮三件套 + ④ 判决名单）
 ├── ddd-kb-consult/         ← 咨询入口（怎么用 / 为什么这么设计）
 ├── kb/                     ← 共享知识包：35 张 bp 卡 + 硬约束 + API 契约 + 索引清单
-├── scripts/                ← 运行期三个：derive-kb.sh / verify-kb.sh / design-doc-workspace.sh（打包脚本仅仓库内，不入包）
+├── scripts/                ← 运行期四个：derive-kb.sh / verify-kb.sh / design-doc-workspace.sh / review-precheck.sh（打包脚本仅仓库内，不入包）
 └── reference/              ← 设计文档模板原文（随包只读引用，不落入目标工程，见 §3 末）
 ```
 
@@ -127,7 +127,7 @@ bash scripts/design-doc-workspace.sh archive <需求> --yes
 
 **换行符**：仓库已用 `.gitattributes` 锁定 `*.sh` 为 LF，从 zip 解压同样保持 LF。若脚本报 `$'\r': command not found`，说明文件被转成了 CRLF，执行 `git config core.autocrlf input` 后重新检出即可。
 
-**Python**：`scripts/verify-kb.sh` / `scripts/derive-kb.sh` 需要 `python3`，且只能在框架仓库内使用（要读 `documentation/best-practices/` 源文档算 sha）。Windows 官方安装器默认只提供 `python` / `py`，如需使用可自行建立 `python3` 别名。
+**Python**：`scripts/verify-kb.sh` / `scripts/derive-kb.sh` / `scripts/review-precheck.sh` 需要 `python3`；前两者只能在框架仓库内使用（要读 `documentation/best-practices/` 源文档算 sha），`review-precheck.sh` 可在任意 Java 工程中扫描评审候选。Windows 官方安装器默认只提供 `python` / `py`，如需使用可自行建立 `python3` 别名。
 
 **纯 PowerShell 的手工等价命令**（脚本不可用时的最小操作集）：
 

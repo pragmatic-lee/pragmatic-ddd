@@ -1,6 +1,6 @@
 # BP 卡：领域服务落地模式（domain-service）
 
-> 源：`documentation/best-practices/domain-service.md` · 派生时间：2026-11-05（补实现注解按 category 的判定） · 框架版本：2.1.0
+> 源：`documentation/best-practices/domain-service.md` · 派生时间：2026-12-19（命名后缀规范、BUSINESS_RULE 实现落应用层、订阅者两类形态） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 本质与定位
 
@@ -24,12 +24,12 @@ application/{agg}/
 
 | 分类 | 领域层接口（`I` 开头） | 实现（去 `I`） | 示例 |
 | --- | --- | --- | --- |
-| 事件订阅 | `I{事件}{业务意图}Handle/Sender` | `{事件}{业务意图}Handler` | `IOrderDataSyncEsProjectionHandle` |
+| 事件订阅 | `I{事件}{业务意图}Handle` | 接口名去 `I`：`{事件}{业务意图}Handle` | `IOrderDataSyncEsProjectionHandle` |
 | 校验规则 | `I{业务对象}{规则意图}Service` | 接口名去 `I` | `IOrderCustomerPermissionService` |
 | 属性计算 | `I{结果}Calculator` | 接口名去 `I` | `IOrderTotalAmountCalculator` |
 | 能力供给 | `I{产物}Generator/Provider` | 接口名去 `I` | `IOrderIdGenerator` |
 
-> 接口名必须体现业务意图，不得用 `Handler`/`Processor` 作为接口名；接口名本身即领域文档。
+> 接口名必须体现业务意图；**不能只用泛化占位词当整个接口名**（如 `IOrderHandler`、`IOrderEventProcessor`），但以 `Handle` / `Rule` / `Calculator` / `Generator` 作为后缀是允许且推荐的（如 `IOrderPaidSmsNotifyHandle`）。接口名本身即领域文档。
 
 ## 3. 四类判定（自上而下，命中即止）
 
@@ -46,7 +46,7 @@ application/{agg}/
 
 通用三步：①领域层定义接口 + 标 `@DomainService(category, description, targetName)` ②应用层实现，注解按 category 定（`EVENT_SUBSCRIBER` → `@Component`，其余 → `@Service`；类名 `*Handle` 对 `@Component`、`*Service`/`*Calculator`/`*Generator` 对 `@Service`，冲突以 category 为准；**约定，不判阻断**）③按分类接入机制。
 
-- **BUSINESS_RULE**：外部校验契约方法返回 `RuleCheckResult`，标 `BUSINESS_RULE`，构造器注入规则容器 `OrderRule`（见 `order-rule-pattern.md`）。
+- **BUSINESS_RULE**：外部校验契约方法返回 `RuleCheckResult`，标 `BUSINESS_RULE`，由**应用层**提供实现，构造器注入规则容器 `OrderRule`（见 `order-rule-pattern.md`）；契约实现只取数并转换为 `RuleCheckResult`，不重复判定不变量。
 - **EVENT_SUBSCRIBER**：见 `event-subscriber-pattern.md`。
 - **ATTRIBUTE_CALCULATOR**：`IEntityPropertyCalculator<T, E, R>`（`R calculate(T, E)`，`E` 创建场景 `null`）+ 应用层 `@Service` + 场景 resolver（`EntityPropertyResolvers.of`）+ 工厂"先算后赋"。
 - **CAPABILITY_PROVIDER**：领域层 `I{产物}Generator/Provider extends IDomainService`（如 `IOrderIdGenerator.nextId()`）+ 应用层包装框架 `IdGeneratorRegistry`。
@@ -62,7 +62,7 @@ application/{agg}/
 
 | 反模式 | 正确做法 |
 | --- | --- |
-| 接口名用 `Handler`/`Processor` 占位 | 用具名接口 `I{事件}{业务意图}`/`I{结果}Calculator` |
+| 用泛化占位词当整个接口名（如 `IOrderHandler`、`IOrderEventProcessor`） | 用具名接口（`I{事件}{业务意图}Handle` / `I{结果}Calculator` 等）；`Handle`/`Rule`/`Calculator`/`Generator` 可作后缀 |
 | 契约入参用 Command/DTO | 用领域类型，Command 经 resolver 适配 |
 | 不标 `@DomainService`/category 错 | 标正确 `category`，与语义一致 |
 | 一个接口多类判定 | 拆分为多个单类契约 |

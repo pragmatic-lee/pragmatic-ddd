@@ -6,7 +6,7 @@ description: 按 Pragmatic DDD 规范从零生成一个完整聚合：聚合根�
 # ddd-aggregate-create（聚合创建，核心 Skill）
 
 > 类型：S4（创建类，核心）
-> 版本：v2.0 · 适用框架：2.1.0
+> 版本：v2.1 · 适用框架：3.1.0-SNAPSHOT
 > 共享知识：`../kb/`（只读引用，见 `../kb/README.md` 路由表）
 
 ## 前置
@@ -43,28 +43,28 @@ description: 按 Pragmatic DDD 规范从零生成一个完整聚合：聚合根�
 - **按 ② §2 骨架逐个落文件，不改结构**：类清单少一个或多一个都要回文档核对。
 - 每个新类的**包落点一律查 `kb/bp/aggregate-structure.md` 落点判据表**（硬约束 15），不靠临场判断。
 - 聚合根 `{Agg} extends AggregateRoot<ID>` 落 `model/`，Lombok 仅 `@Getter` + `@Setter(AccessLevel.PROTECTED)` + `@NoArgsConstructor(AccessLevel.PROTECTED)`（硬约束 8）。
-- 状态用枚举（领域内部 `int` code）落 `model/enums/`，见 `kb/bp/enum-value.md`；值对象落 `model/valueobject/`；**出入参层字段按 `kb/hard-constraints.md` E 系列用 `Integer`/`String`**。
-- **参数对象单独落 `domain/{agg}/param/`，不落 `model/`**（硬约束 15）：命名 `{Agg}InitData` / `{Agg}{Action}Data`，`@Data implements IParamObject`。
+- 状态用枚举值对象（`IEnumValue<T, 自身>`，按 `kb/bp/enum-value.md` 选型判据取 `Integer` 或 `String`，同一项目统一一种默认）落 `model/enums/`；值对象落 `model/valueobject/`；**出入参层字段按 `kb/hard-constraints.md` E 系列用 `Integer`/`String`**。
+- **参数对象单独落 `domain/{agg}/param/`，不落 `model/`**（硬约束 15）：命名 `{Agg}InitData` / `{Agg}{Action}Data`，`@Data implements IParamObject`；入参 ≥ 4 个或成组出现时一律封装。
 - `initData` 模式：`new {Agg}({Agg}InitData, id)`，构造只赋值 + `markCreated()`（审计时间戳 createdAt/updatedAt）+ `markNew()`（新建路由标志 isNew，仓储据此 INSERT）+ 延迟创建事件（硬约束 6）；两个标记职责不同，新建构造都要调。
 - 一对多用 `TrackedList<{Sub}, ID>`。
-- 充血方法：纯赋值、先做对外校验再赋值、无 `if+throw` 守卫（硬约束 4）；**先 `recordOperation` 后 `collectEvent`**（硬约束 5）。
+- 充血方法：纯赋值、无 `if+throw` 守卫、无数据组装（硬约束 4）；**先 `recordOperation` 后 `collectEvent`**（硬约束 5）。
 - 两个 `protected` 方法：`brokenRuleRegistry()`（不可返回 null）、`operationRegistry()`。
 
 ### 步骤 3：生成注册表 / 规则 / 事件
 
-- 操作注册表 `{Agg}OperationRegistry extends OperationRegistry`：`public` 子类 + `private` 构造 + `INSTANCE` + `EntityOperation.of(code, desc)`；常量声明在最终子类，`code` 全大写下划线无前缀（硬约束 1、§5）。
-- 规则注册表 `{Agg}BrokenRuleRegistry extends BrokenRuleRegistry`：`public` 子类 + `INSTANCE` + `MessageCode.of(localCode, desc)`；`localCode` 唯一且与常量名一致（硬约束 1、2）。
-- 规则容器 `{Agg}Rule extends EntityRule<{Agg}>`：无状态，`addRule(ICheckRule, MessageCode[, IActiveRuleCondition])`；激活条件写第三参（见 `kb/bp/order-rule-pattern.md`）。
-- 领域事件 `{Agg}{Op}Event extends BaseDomainEvent` **落 `domain/{agg}/event/`**（硬约束 15）：过去式命名、`buildEvent` 工厂、只带聚合 ID + 少量路由 ID、禁用 `@Data`/`@Builder`（硬约束 7、8）；延迟事件 `() -> XxxEvent.buildEvent(this)`（硬约束 6）。
+- 操作注册表 `{Agg}OperationRegistry extends OperationRegistry`：`public` 子类 + `private` 构造 + `INSTANCE` + `EntityOperation.of(code, desc)`；常量声明在最终子类，`code` 全大写下划线（硬约束 1、§5）。
+- 规则注册表 `{Agg}RuleRegistry extends BrokenRuleRegistry`：`public` 子类 + `private` 构造 + `INSTANCE` + `MessageCode.of(localCode, desc)`；消息码带聚合前缀 + 全大写下划线（如 `ORDER_AMOUNT_POSITIVE`），`localCode` 唯一且与常量名一致（硬约束 1、2、20）。
+- 规则容器 `{Agg}Rule extends EntityRule<{Agg}>`：无状态，全部不变量在覆写的 `public void init()` 中 `addRule(ICheckRule, MessageCode[, IActiveRuleCondition])`，构造器主动调一次 `init()`（硬约束 20）；激活条件写第三参；容器仅注入领域服务契约，本聚合仓储仅供 `supplyOldEntity` 读取旧快照（硬约束 3，见 `kb/bp/order-rule-pattern.md`）。
+- 领域事件 `{Agg}{Op}Event extends BaseDomainEvent` **落 `domain/{agg}/event/`**（硬约束 15）：过去式命名、`buildEvent` 工厂、携带聚合标识 + 订阅方判断所需少量状态/属性值（判断直接用、写入回源），不带整份业务快照、不替其他聚合发事实（硬约束 7）；禁用 `@Data`/`@Builder`（硬约束 8）；延迟事件 `() -> XxxEvent.buildEvent(this)`（硬约束 6）。
 
 ### 步骤 4：生成应用层 + 仓储抽象
 
 - `input/`：每个操作独立 `{Action}Input`（硬约束 10）；**Input 永留 `application/{agg}/input/`，即使实现 `IParamObject` 也不得搬进 `domain/{agg}/param/`**（硬约束 15 双条件）。
 - `factory/{Agg}Factory implements EntityFactory<{Agg}, Create{Agg}Input>`：先算后赋。
 - `updater/{Agg}{Action}Updater implements EntityUpdater<{Agg}, {Action}Input>`：只转换 + 调充血方法，不校验/不持久化/不发事件（硬约束 11）。
-- `rule/{Agg}RuleConfig`：`@Configuration` 装配 `new {Agg}Rule(契约...)`。
-- `{Agg}WriteService extends AbstractApplicationService implements ICommandApplicationService`：**落 `application/{agg}/` 根层，不进 `service/`**；显式注入执行器 + `Supplier<IUnitOfWork>`；`execute(agg, rule, repo, Consumer<T>)`；方法只调 `execute` / `tryExecute` / `beginUnitOfWork`，不自行开事务 / 发事件 / `new` 执行器；**禁止注入投影源 / `Projector` / `Reducer` / ES·Redis 客户端**（硬约束 16）。
-- `repository/Abstract{Agg}Repository extends AbstractRepository<ID, {Agg}>`（领域层抽象，不实现 final 方法）。
+- `rule/{Agg}RuleConfig`：`@Configuration` 装配 `new {Agg}Rule(契约[, 本聚合仓储]...)`。
+- `{Agg}WriteService extends AbstractApplicationService implements ICommandApplicationService`：**落 `application/{agg}/` 根层，不进 `service/`**；显式注入执行器 + `Supplier<IUnitOfWork>`；写侧仓储注入领域层端口 `I{Agg}Repository`（不注入基础设施实现或抽象基类）；`execute(agg, rule, repo, Consumer<T>)` 模板已内置规则校验与抛异常，方法内不得再手动调 `satisfiesRule` / `throwBrokenRule*Exception()`（硬约束 12、22）；方法只调 `execute` / `tryExecute` / `beginUnitOfWork`，不自行开事务 / 发事件 / `new` 执行器；**禁止注入投影源 / `Projector` / `Reducer` / ES·Redis 客户端**（硬约束 16）。
+- 仓储三层：声明领域层端口 `I{Agg}Repository extends IRepository<ID, {Agg}>` 与抽象基类 `Abstract{Agg}Repository extends AbstractRepository<ID, {Agg}> implements I{Agg}Repository`（承载 `triggerDataSyncHook`）；基础设施实现 `{Agg}Repository extends Abstract{Agg}Repository` 只实现 `doInsert` / `doUpdate` / `doRemove`，不覆写 `save` / `insert` / `update` / `remove`（硬约束 22；实现与 SQL 本版仅占位提示，交付「待补事项」）。
 - 仓储基础设施实现、SQL、Controller、投影/MQ 装配：**本版仅占位提示**，交付「待补事项」。
 - **落点（硬约束 16）**：Write / Read 服务在 `application/{agg}/` 根层；`service/` 只放实现 `@DomainService` 契约的类；工厂 / 修改器 / 规则装配各归 `factory/` `updater/` `rule/`。
 

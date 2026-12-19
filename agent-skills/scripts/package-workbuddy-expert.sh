@@ -12,7 +12,7 @@
 #   ├── skills/<skill>/SKILL.md         10 个技能（补全 8 个必填 frontmatter）
 #   │   ├── references/kb/…             自包含：只带本技能引用的卡片
 #   │   ├── references/docs/…           设计文档模板（按需）
-#   │   └── references/scripts/…        运行期脚本（按需，如 design-doc-workspace.sh）
+#   │   └── references/scripts/…        运行期脚本（按需，如 design-doc-workspace.sh / review-precheck.sh）
 #   └── README.md
 #
 # 与 Qoder 版的关键差异：
@@ -65,7 +65,7 @@ DOC_SET = [
 ]
 FULL_KB_SKILL = "ddd-kb-consult"
 # 随技能自包含的运行期脚本（文档提到即随包，引用改写为 @references/scripts/）
-SCRIPT_SET = ["design-doc-workspace.sh"]
+SCRIPT_SET = ["design-doc-workspace.sh", "review-precheck.sh"]
 
 def ensure_dir(p):
     os.makedirs(p, exist_ok=True)

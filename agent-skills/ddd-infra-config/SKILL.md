@@ -6,7 +6,7 @@ description: 为 Pragmatic DDD 工程装配基础设施：MySQL 数据源、MyBa
 # ddd-infra-config（基础设施配置）
 
 > 类型：S3（基础设施配置类）
-> 版本：v2.1 · 适用框架：2.1.0
+> 版本：v2.2 · 适用框架：3.1.0-SNAPSHOT
 > 共享知识：`../kb/`（只读引用，见 `../kb/README.md` 路由表）
 
 ## 1. 定位
@@ -35,8 +35,8 @@ description: 为 Pragmatic DDD 工程装配基础设施：MySQL 数据源、MyBa
 
 ### 3.2 事件总线
 
-- RocketMQ：`RocketMQConfig` 装配 `IEventManager`（发布 + 订阅注册中心 `IEventRegistry`）；订阅者显式 `registerSubscriber`（见 `event-subscriber-pattern.md`，框架不扫 `@Component`）。
-- Outbox：选 Outbox 场景配 `OutboxCommandExecutor` + `OutboxUnitOfWork` + `Supplier<IUnitOfWork>`，与应用层 `AbstractApplicationService` 注入的执行器一致；Outbox 与 RocketMQ 直发互斥二选一。
+- RocketMQ：应用级配置类（示例 `RocketMQConfig`）装配 `IEventManager`（发布 + 订阅注册中心 `IEventRegistry`；不存在框架类 `RocketMqConfig`，配置载体是 `RocketMqProperties.bind(source)` / 门面 `RocketMqConfiguration`）；Kafka 与本地线程池实现三选一、互斥启用（`pragmatic-ddd.event.bus` 切换）；订阅者显式 `registerSubscriber`（见 `event-subscriber-pattern.md`，框架不扫 `@Component`）。
+- Outbox：选 Outbox 场景配 `OutboxCommandExecutor` + `OutboxUnitOfWork` + `Supplier<IUnitOfWork>`，与应用层 `AbstractApplicationService` 注入的执行器一致；Outbox 与 RocketMQ 直发互斥二选一；序列化器必须与所选事件总线共用同一 `IEventSerializer` 实现（RocketMQ 用 `Fastjson2EventSerializer`、Kafka 用 `KafkaEventSerializer`，不可跨模块混用）；`EagerOutboxPublisher` 线程池必须是有界池（如 `newFixedThreadPool(n)`，不用无界的 `newCachedThreadPool()`）。
 
 ### 3.3 索引 / 缓存源
 
@@ -65,14 +65,18 @@ description: 为 Pragmatic DDD 工程装配基础设施：MySQL 数据源、MyBa
 
 - 安全红线：数据库/MQ/ES 连接串与密钥**全部** `${ENV}` 占位，禁止硬编码。
 - 硬约束 9：配置在 `infrastructure`，`domain` 层不出现任何 Spring/Mapper/MQ 导入。
-- 事件版本语义：物化订阅取 `event.getVersion()`（事件路径），对账取 `getOldVersion()`（见 `event-subscriber-pattern.md`）。
+- 事件版本语义：物化版本由 `源.sync(aggregate)` 以 `aggregate.getOldVersion()` 写入（订阅者 `findById` 后 `oldVersion` = 本次新版本，与 `event.getVersion()` 同源；不用 save 前旧实例的 `oldVersion`，见 `event-subscriber-pattern.md`）。
+- 事务编程式边界：事务由执行器经 `TransactionOperations` 开启，仓储 / 聚合上不得加 `@Transactional`。
+- Outbox 序列化器与所选事件总线共用同一 `IEventSerializer` 实现（RocketMQ `Fastjson2EventSerializer` / Kafka `KafkaEventSerializer`，不可跨模块混用）；eager 线程池必须是有界池（不用 `newCachedThreadPool()`）。
 
 ## 6. 检查清单
 
 - [ ] 数据源/SqlSessionTemplate 装配完成（`MySqlConfig` + `MyBatisConfig` 分开）
 - [ ] 框架固定 Mapper XML 已扫入（outbox / id / compensation，`classpath*:`）
-- [ ] 事件管理器/注册中心注入
+- [ ] 事件管理器/注册中心注入（Kafka / RocketMQ / 本地三选一互斥）
 - [ ] Outbox 或 RocketMQ 二选一，未混用
+- [ ] Outbox 序列化器与所选总线同一实现；eager 线程池为有界池
+- [ ] 事务走执行器 `TransactionOperations` 编程式开启，仓储/聚合未加 `@Transactional`
 - [ ] ES/Redis 源 Bean 就位（若需）
 - [ ] 建表 SQL 含 version + 审计列 + 逻辑外键索引；标识模式已按用户选定（模式一含自增回填顺序，模式二含 `{聚合名}_id` 唯一索引）；所用框架能力的表已建
 - [ ] 聚合侧只产 `TypeHandlerDeclaration`，`MyBatisConfig` 的 `TypeHandlerContext` 入参为单个且只 `registerInto` 一次；集合列标签与 Mapper XML `<result column>` / SQL `AS` 逐字符一致

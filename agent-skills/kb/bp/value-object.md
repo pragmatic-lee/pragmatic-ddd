@@ -1,6 +1,6 @@
 # BP 卡：值对象最佳实践（value-object）
 
-> 源：`documentation/best-practices/value-object.md` · 派生时间：2026-10-28 · 框架版本：2.1.0-SNAPSHOT
+> 源：`documentation/best-practices/value-object.md` · 派生时间：2026-12-19（规则容器 `public init()` 口径同步） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 什么是值对象
 
@@ -67,7 +67,7 @@ public class Address extends ValueObject {
 
 ## 4. 校验职责：值对象不做校验
 
-值对象是**纯粹数据载体**，不在内部校验字段（构造期、方法内都不做）。字段合法性统一由**校验规则类**在应用层执行：内部不变量在 `EntityRule` 子类 `init()` 里 `addRule`；外部依赖校验定义校验规则领域服务（`extends IDomainService`）注入 `EntityRule` 执行。详见 `order-rule-pattern.md`。
+值对象是**纯粹数据载体**，不在内部校验字段（构造期、方法内都不做）。字段合法性统一由**校验规则类**在应用层执行：内部不变量在 `EntityRule` 子类的 `public void init()` 里 `addRule`；外部依赖校验定义校验规则领域服务（`extends IDomainService`）注入 `EntityRule` 执行。详见 `order-rule-pattern.md`。
 
 > 原因：同一值对象在不同上下文中合法性不同（订单金额 `>0`、退款金额 `>=0`），写死在值对象内会耦合固定；统一由规则类按场景校验，值对象保持纯粹。
 

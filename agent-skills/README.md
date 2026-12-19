@@ -1,4 +1,4 @@
-# Pragmatic DDD · AI Skills 与知识包（v2.2 · KB 2.4-draft）
+# Pragmatic DDD · AI Skills 与知识包（v2.9 · KB v3.9）
 
 > **使用说明看 [`USAGE.md`](./USAGE.md)**（我现在该用哪个、说句话会触发什么、四份文档怎么协作）。
 > **安装到其他智能体看 [`INSTALL.md`](./INSTALL.md)**（目录依赖、三种安装方式、版本自检）。
@@ -21,7 +21,7 @@
 - `kb/`：共享知识包（派生自 `documentation/best-practices/`，单物理副本，所有 Skill 只读引用）。
 - 顶层各 `ddd-*/`：按用户意图拆分的 Skill / 引导，每个目录一个 `SKILL.md`。
 - `agents/ddd-reviewer.md`：隔离评审角色（只读、零写入）。
-- `scripts/`：KB 漂移校验（`verify-kb.sh`）+ 派生（`derive-kb.sh`）。
+- `scripts/`：KB 漂移与评审清单校验（`verify-kb.sh`）+ 派生（`derive-kb.sh`）+ 评审候选预检（`review-precheck.sh`）+ 设计文档工作区（`design-doc-workspace.sh`）。
 
 > 目标架构以路线图 **v1（7 Skill + 共享 KB）** 为准；早期 `docs/design/ai/README.md` 的「单 Skill + cards/」思路为历史稿，已标注「已被 v1 取代」（阶段 0 收口）。
 
@@ -50,7 +50,7 @@ agent-skills/
 ├── ddd-design-doc/                ← D 设计文档产出（全新/加聚合/改聚合，出标准版本化文档）
 │   └── SKILL.md
 ├── agents/ddd-reviewer.md          ← 隔离评审角色（只读、零写入）
-├── scripts/                        ← verify-kb.sh（CI 卡口）+ derive-kb.sh（半自动派生）
+├── scripts/                        ← verify-kb.sh（CI 卡口）+ derive-kb.sh + review-precheck.sh（评审预检）+ design-doc-workspace.sh
 └── reference/best-practices/       ← 设计文档模板副本（随包只读，不写入目标工程）
 ```
 
@@ -116,7 +116,7 @@ agent-skills/
 | --- | --- |
 | **KB 自足（v1.3）** | 已移除 `kb/examples/order/`（verbatim + sha 清单）与全部 example 引用；5 个 Skill + 1 个角色的防幻觉段改指向 `api-contract.md` / `bp/*.md` |
 | `_manifest.json` 真实 sha | 38 张卡的 `source_sha` 与 `product_sha` 均已回填，无 TODO 残留；`removed_scopes` 记录已下线的 example 范围 |
-| CI 卡口 | `scripts/verify-kb.sh`：报 STALE（源变了）/ BROKEN（源或卡找不到）/ UNSEEDED（sha 未回填）/ PRODUCT DRIFT（卡被手改），任一命中退出 1 |
+| CI 卡口 | `scripts/verify-kb.sh`：报 STALE（源变了）/ BROKEN（源或卡找不到）/ UNSEEDED（sha 未回填）/ PRODUCT DRIFT（卡被手改）/ CHECKLIST DRIFT（评审技能维度表与硬约束编号不一致），任一命中退出 1 |
 | 派生脚本 | `scripts/derive-kb.sh`（转发 `verify-kb.sh --write` 回填双 sha；卡内容蒸馏仍由 AI + 人审完成，单一实现不漂移） |
 | 隔离评审角色 | `agents/ddd-reviewer.md`（只读工具、零写入、同 S7 基准） |
 | AGENTS.md 路由表 | 根 `AGENTS.md` 追加「AI Skills 路由（兜底）」段 |
@@ -132,7 +132,7 @@ agent-skills/
 
 ---
 
-> **版本**：v2.8（KB v3.8：单根分发（扇出根 `registerFanoutRoot`：先于首个订阅者、保留别名 `_root_` / `__dispatch__`、仅 MQ 生效、启动期校验拓扑与分发 topic）入 `bp.event-subscriber-pattern` / `bp.event-manager-config` / `bp.rocketmq-config` / `bp.kafka-config`，`hard-constraints` 新增按需约束 19；`api-contract` 同步 RocketMQ 协议子包（`remoting` / `grpc`）与 6 个消费规格 SPI、自动装配 Common / Remoting / gRPC 三块与 `protocol` 开关；`bp.aggregate-database-design` 同步 TrackedList 四桶；**A7 零上下文实验通过**（4 文件 `mvn compile` EXIT=0、`[KB缺口]` 无）；36 张 bp 卡，共 38 张；派生自 documentation/best-practices/ 与 pragmatic-ddd 源码 + pom）
+> **版本**：v2.9（KB v3.9：文档命名与落位口径统一入 KB（规则容器 `{Agg}Rule` + `public init()`、消息码聚合前缀、模板内置校验不重复调、仓储三层端口注入、依赖实现按目标落位、读聚合三类场景、事件值分级、广播订阅落位/显式注册、物化版本 `源.sync` / `aggregate.getOldVersion()`、枚举 `String` code 选型、参数对象阈值 ≥4、注释口径、`-V{NN}` 轮次、事务编程式边界、Outbox 序列化器随总线与有界池）；`hard-constraints` 修正 2/3/7/12/16/17 并新增 20~27；`api-contract` 坐标升至已发布 `3.0.0`（开发版 `3.1.0-SNAPSHOT` 新增能力暂不收录）；`bp.projection-api` 复核签名未变；36 张 bp 卡，共 38 张；派生自 documentation/best-practices/ 与 pragmatic-ddd 源码 + pom；本轮未重跑 A7；详见 `../docs/design/agent-skills/kb-v3.9-rebuild-plan.md`）
 > **状态**：草稿，待按路线图 §8 验收走查；KB 已解耦示例工程依赖，第三方可独立使用
-> **适用框架版本**：2.3.0-SNAPSHOT（KB 跟踪 main；Maven 消费坐标仍取已发布 2.2.0，2.3.0 新增符号在 2.2.0 下不可用，见 `kb/api-contract.md` §0；以 `kb/_manifest.json` 的 `framework_version` 为单一权威）
+> **适用框架版本**：3.1.0-SNAPSHOT（KB 跟踪 main；Maven 消费坐标取已发布 3.0.0；开发版新增能力暂不收录；以 `kb/_manifest.json` 的 `framework_version` 为单一权威）
 > **上游**：[AI 能力实施路线图](../docs/design/ai/ai-implementation-roadmap.md) · [聚合生成器落地设计](./design/ai/aggregate-generator-landing-design.md)

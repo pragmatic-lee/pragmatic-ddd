@@ -1,9 +1,9 @@
 # 投影 API 速查（可编译签名）
 
 > 派生自 `pragmatic-ddd-core` 投影基类与 `repository` 源码（`io.pragmatic.ddd.repository.query.projection`），
-> 供 S6（`ddd-projection-create`）零上下文生成投影代码时照搬。所有签名与已发布 `2.2.0` 一致（2026-12-02 复核：投影基类签名自 2026-11-08 以来未变；本轮源哈希漂移来自同一 code-tree 下的 mybatis 模块与 pom，不在本卡签名范围）；
+> 供 S6（`ddd-projection-create`）零上下文生成投影代码时照搬。所有签名与已发布 `3.0.0` 一致（2026-12-19 复核：投影基类签名自 2026-11-08 以来未变；本轮源哈希漂移来自各模块 pom 版本推进，不在本卡签名范围）；
 > 包路径见 `../api-contract.md` 投影段。**KB-only 生成时必须按本卡签名写，不要臆测方法覆盖。**
-> 派生时间：2026-12-02 · 框架版本：2.3.0-SNAPSHOT（投影签名在 2.2.0 与 2.3.0-SNAPSHOT 间无变化）
+> 派生时间：2026-12-19 · 框架版本：3.1.0-SNAPSHOT（投影签名在 3.0.0 与 3.1.0-SNAPSHOT 间无变化）
 
 ## IAggregateProjection（标记接口）
 

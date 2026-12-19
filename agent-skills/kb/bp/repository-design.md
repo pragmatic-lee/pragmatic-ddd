@@ -1,10 +1,10 @@
 # BP 卡：仓储设计原则（repository-design）
 
-> 源：`documentation/best-practices/repository-design.md` · 派生时间：2026-10-28 · 框架版本：2.1.0-SNAPSHOT
+> 源：`documentation/best-practices/repository-design.md` · 派生时间：2026-12-19（仓储三层：`I{Agg}Repository` 端口 → `Abstract{Agg}Repository` → `{Agg}Repository` 实现；注入端口） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 定位与边界
 
-- 仓储是聚合根的持久化出入口：接口在**领域层**（`Abstract{Agg}Repository extends AbstractRepository`），实现在**基础设施层**（`{Agg}Repository implements 抽象类`），应用层只依赖领域层接口。
+- 仓储是聚合根的持久化出入口，在实现上分**三层结构**：`I{Agg}Repository extends IRepository`（领域层端口，**应用层/规则容器只注入它**）→ `Abstract{Agg}Repository extends AbstractRepository implements I{Agg}Repository`（领域层抽象基类，承载 `triggerDataSyncHook`，不作为注入类型）→ `{Agg}Repository extends Abstract{Agg}Repository`（基础设施层实现，不加 `Impl` 后缀）。框架只提供泛型 `IRepository<ID,T>` / `AbstractRepository<ID,T>`，`I{Agg}Repository` 由项目按此命名自行声明。
 - 写读分离：命令侧 `IRepository<ID, T>`（入参/出参聚合根）；查询侧 `io.pragmatic.ddd.repository.query` 四查询族 SPI（见 `projection-design.md`）。
 - 只收聚合根对象，不收散装字段、不绕过聚合根直接改子表。
 - **一个聚合根一个仓储**；子实体（如 `OrderItem`）随聚合根存取，不独立建仓储。
@@ -32,7 +32,8 @@
 
 ## 3. 实现规范
 
-- 继承 `AbstractRepository` 覆写 `doInsert`/`doUpdate`/`doRemove`；`findById` 是父类查询方法（抽象方法），按需直接实现。
+- 声明领域端口 `I{Agg}Repository extends IRepository<ID, {Agg}>`（应用层/规则容器只注入它）；领域抽象基类 `Abstract{Agg}Repository extends AbstractRepository<ID, {Agg}> implements I{Agg}Repository`（承载 `triggerDataSyncHook`，不作为注入类型）；基础设施实现 `{Agg}Repository extends Abstract{Agg}Repository`（不加 `Impl` 后缀），覆写 `doInsert`/`doUpdate`/`doRemove`；`findById` 是父类查询方法（抽象方法），按需直接实现。
+- 应用层/规则容器**只注入领域层端口 `I{Agg}Repository`**，不注入 `Abstract{Agg}Repository` 抽象基类，更不注入基础设施具体实现 `{Agg}Repository`。
 - **乐观锁 CAS**：`doUpdate` 以 `version = oldVersion` 做 WHERE，`affected==0` 抛 `org.springframework.dao.OptimisticLockingFailureException`（框架不提供该类；非 Spring 项目自定义同名异常）；`oldVersion` 由 `findById` 从 DB 版列回填，不自建 version 字段。
 - **子集合差量**：一对多用 `TrackedList<OrderItem, Long>` 四桶（基线 / 新增 / **更新** / 删除）；仓储消费 `getRemovedItems()` 发 DELETE、`getUpdatedItems()` + `getAppendedItems()` 发 upsert（模式二）或批量 UPDATE/INSERT（模式一），顺序 **DELETE → UPDATE → INSERT**；改一行发 UPDATE（`replace` / `alignWith`），**不重写 `created_at` / `created_by`**，不再 `remove(旧)+append(新)`；子实体推荐模式二（id 预生成）。
 - **删除先子后主**，避免孤儿行。
@@ -59,6 +60,8 @@
 | --- | --- |
 | 仓储做业务逻辑 | 只做数据存取 |
 | 直接实现 IRepository.insert/update/remove | 继承 `AbstractRepository`，覆写 `doXxx` |
+| 应用层/规则容器注入 `{Agg}Repository`（基础设施实现）或 `Abstract{Agg}Repository`（抽象基类） | 只注入领域层端口 `I{Agg}Repository` |
+| 不声明 `I{Agg}Repository` 端口，直接注入实现类 | 三层：`I{Agg}Repository` 端口（注入用）→ `Abstract{Agg}Repository`（抽象基类，承载 `triggerDataSyncHook`）→ `{Agg}Repository`（基础设施实现） |
 | 传散装字段/直改子表 | 整存整取聚合根 |
 | 为子实体建仓储 | 一个聚合根一个仓储 |
 | 全删全插子集合 | `TrackedList` 四桶增量 |

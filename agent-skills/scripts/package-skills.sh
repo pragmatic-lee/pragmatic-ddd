@@ -8,7 +8,7 @@
 #   ├── ddd-*/SKILL.md            10 个 Skill
 #   ├── agents/ddd-reviewer.md    隔离评审角色
 #   ├── kb/                       bp 卡 + 硬约束 + API 契约（张数以 _manifest.json 为准）
-#   ├── scripts/                  仅三个运行期脚本：derive-kb / verify-kb / design-doc-workspace
+#   ├── scripts/                  仅四个运行期脚本：derive-kb / verify-kb / design-doc-workspace / review-precheck
 #   └── reference/best-practices/ 设计文档模板副本（随包只读引用，不落入目标工程）
 #
 # 用法：
@@ -128,7 +128,7 @@ readme = f"""# Pragmatic DDD · AI 能力包（Skills + 知识包 KB）
 
 ## 1. 包里有什么
 
-10 个 Skill + 1 个隔离评审角色 + 共享知识包（KB）+ 设计文档模板 + 3 个运行期脚本。
+10 个 Skill + 1 个隔离评审角色 + 共享知识包（KB）+ 设计文档模板 + 4 个运行期脚本。
 
 ```text
 agent-skills/
@@ -137,7 +137,7 @@ agent-skills/
 ├── agents/ddd-reviewer.md           隔离评审角色（只读、零写入）
 ├── kb/                              知识包：{kb_cards} 张卡 + 硬约束 + API 契约 + 索引清单
 ├── reference/best-practices/        设计文档模板（只读引用，不写入目标工程）
-└── scripts/                         derive-kb.sh / verify-kb.sh / design-doc-workspace.sh
+└── scripts/                         derive-kb.sh / verify-kb.sh / design-doc-workspace.sh / review-precheck.sh
 ```
 
 ## 2. 能力总览
@@ -231,7 +231,7 @@ for name in ("INSTALL.md", "README.md"):
 PY
 
 # ---------- 运行期脚本白名单校验：构建期脚本不得混入产物 ----------
-EXPECTED_SCRIPTS="derive-kb.sh design-doc-workspace.sh verify-kb.sh"
+EXPECTED_SCRIPTS="derive-kb.sh design-doc-workspace.sh review-precheck.sh verify-kb.sh"
 ACTUAL_SCRIPTS="$(cd "$STAGE/agent-skills/scripts" && ls *.sh | sort | tr '\n' ' ' | sed 's/ $//')"
 if [ "$ACTUAL_SCRIPTS" != "$EXPECTED_SCRIPTS" ]; then
   echo "打包失败：scripts/ 内容不在白名单——期望「$EXPECTED_SCRIPTS」，实际「$ACTUAL_SCRIPTS」" >&2

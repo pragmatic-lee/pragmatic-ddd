@@ -1,6 +1,6 @@
 # BP 卡：普通实体设计原则（entity-design）
 
-> 源：`documentation/best-practices/entity-design.md` · 派生时间：2026-10-18 · 框架版本：2.0.0
+> 源：`documentation/best-practices/entity-design.md` · 派生时间：2026-12-19（参数对象阈值 ≥4；注释「命中必写、未命中不写」） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 什么是普通实体
 
@@ -47,11 +47,11 @@ public class OrderItem extends AbstractEntity<Long> implements ITrackable<Long> 
 ## 4. 编写规范
 
 - **继承 `AbstractEntity<T>`（+`ITrackable`）**：需放入 `TrackedList`/`TrackedMap` 做变更追踪的实体实现 `ITrackable<T>`（`id()` 返回持久化行键）；整体 JSON 存储的子实体可省略。
-- **构造函数**：业务构造设置 `entityId`、属性赋值、按需 `markCreated()`，**不做规则校验**；无参 `protected` 仅供持久化重建。入参过多（>5 或成组）用 `IParamObject` 收敛（`@Data` 即可）。
+- **构造函数**：业务构造设置 `entityId`、属性赋值、按需 `markCreated()`，**不做规则校验**；无参 `protected` 仅供持久化重建。入参 ≥ 4 个或成组出现时用 `IParamObject` 收敛（`@Data` 即可）。
 - **业务方法**：修改自身状态、按需 `markModified()`，同样不做规则校验。
 - **Lombok**：字段 `@Getter`+`@Setter(AccessLevel.PROTECTED)`，重建构造 `@NoArgsConstructor(PROTECTED)`；**禁用 `@Data`/`@EqualsAndHashCode`/`@Builder`**。
 - **归属**：只被聚合根组合持有（如 `TrackedList<OrderItem, Long>`），不直接暴露给应用层/接口层。
-- **注释**：字段命中金额/时间/编码/派生/外部回填/非直观命名任一类必须写业务口径；业务方法写「意图+影响状态+是否 `markModified`」。完整标准见 `code-comment-specification.md`。
+- **注释**：字段命中金额/时间/编码/派生/外部回填/非直观命名任一类必须写业务口径，未命中的字段**不写**（不补"翻译式"注释）；"同类内风格一致"指同类命中项不得一半写一半漏，而非所有字段有无注释一致。业务方法写「意图+影响状态+是否 `markModified`」。完整标准见 `code-comment-specification.md`。
 
 ## 5. 常见反模式
 

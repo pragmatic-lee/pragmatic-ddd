@@ -6,7 +6,7 @@ description: 为 Pragmatic DDD 新聚合生成「极简目录骨架」——仅 
 # ddd-aggregate-scaffold（聚合骨架生成）
 
 > 类型：S2（初始化 / 项目骨架类）
-> 版本：v2.0 · 适用框架：2.1.0
+> 版本：v2.1 · 适用框架：3.1.0-SNAPSHOT
 > 共享知识：`../kb/`（只读引用，见 `../kb/README.md` 路由表）
 
 ## 触发
@@ -50,6 +50,7 @@ description: 为 Pragmatic DDD 新聚合生成「极简目录骨架」——仅 
 ├── updater/               # EntityUpdater（待 S4）
 ├── rule/                  # 规则装配 OrderRuleConfig（待 S4）
 ├── service/               # 领域服务实现（待 S4）
+├── dependency/            # 同应用内其他聚合的 IDependency 实现（待 S4，可选）
 ├── subscriber/            # 事件订阅登记（待 S4，可选）
 ├── {Agg}WriteService.java # 命令应用服务（待 S4）
 └── {Agg}ReadService.java  # 查询应用服务（待 S4）

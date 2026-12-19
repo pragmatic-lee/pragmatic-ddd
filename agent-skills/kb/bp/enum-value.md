@@ -1,6 +1,6 @@
 # BP 卡：枚举值对象最佳实践（enum-value）
 
-> 源：`documentation/best-practices/enum-value.md` · 派生时间：2026-10-18 · 框架版本：2.0.0
+> 源：`documentation/best-practices/enum-value.md` · 派生时间：2026-12-19（补 String code 合法性与选型判据） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 什么是枚举值对象
 
@@ -22,7 +22,7 @@ public interface IEnumValue<T, K extends Enum<?>> {
 
 ## 2. 如何定义
 
-实现 `IEnumValue<T, 自身>`，`value` 与 `name` 分离；code 用**数字**（`Integer`）：
+实现 `IEnumValue<T, 自身>`，`value` 与 `name` 分离。下面以数字 code（`Integer`）为例；`String` code 同样合法，选型判据见 §3.1：
 
 ```java
 public enum OrderStatus implements IEnumValue<Integer, OrderStatus> {
@@ -65,6 +65,8 @@ public enum OrderStatus implements IEnumValue<Integer, OrderStatus> {
 | 数字（`Integer`/`Long`，如 `2`） | 存储紧凑 | DB 可读性差，需映射表 |
 
 框架 `CODE` 策略两者一视同仁——`getValue()` 返回什么就持久化什么（数字→INT 列、字符串→VARCHAR 列）。**无论哪种，发布后都不可修改。**
+
+**选型判据**（硬判，不靠感觉）：需对外暴露 / 跨系统传输 / 可读性要求高 → `String`；纯内部状态机、不对外 → 数字（`Integer` / `Long`）。**同一项目统一一种默认**（除非个别枚举有强理由），避免同一聚合内混用；DB 可读性 < 跨系统契约稳定性时以契约为先。
 
 ## 4. 枚举 vs 值对象
 

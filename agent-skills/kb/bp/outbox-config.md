@@ -1,6 +1,6 @@
 # BP 卡：Outbox 链路装配（outbox-config）
 
-> 源：`documentation/best-practices/outbox-config.md` · 派生时间：2026-12-02（源侧删除已不存在的 `OutboxConfig.java` 行号引用） · 框架版本：2.3.0-SNAPSHOT
+> 源：`documentation/best-practices/outbox-config.md` · 派生时间：2026-12-19（序列化器按总线路由、eager 线程池必须用有界池而非 `newCachedThreadPool()`） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 本质与边界
 
@@ -9,7 +9,7 @@
 | Bean | 类型 | 作用 |
 | --- | --- | --- |
 | `TransactionOperations` | `io.pragmatic.ddd.application.spi.TransactionOperations` | 聚合写 + outbox 写绑同一 DB 事务 |
-| `IEventSerializer` | `io.pragmatic.ddd.event.spi.IEventSerializer` | 事件序列化（Relay 反序列化重发共用） |
+| `IEventSerializer` | `io.pragmatic.ddd.event.spi.IEventSerializer` | 事件序列化；必须与所选事件总线共用同一实现（Relay 反序列化重发共用） |
 | `IOutboxStore` | `io.pragmatic.ddd.application.outbox.spi.IOutboxStore` | outbox 行落库与认领 |
 | `EagerOutboxPublisher` | `io.pragmatic.ddd.application.outbox.EagerOutboxPublisher` | 提交后主动推送（快路径） |
 | `OutboxRelay` | `io.pragmatic.ddd.application.outbox.OutboxRelay` | 周期兜底轮询（慢路径） |
@@ -45,7 +45,7 @@ public TransactionOperations transactionOperations(PlatformTransactionManager tm
 
 @Bean
 public IEventSerializer eventSerializer() {
-    return new Fastjson2EventSerializer();   // ⚠️ 必须 io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer，勿自行 new
+    return new Fastjson2EventSerializer();   // ⚠️ 与所选总线共用同一实现：RocketMQ → Fastjson2EventSerializer；Kafka → KafkaEventSerializer（不可跨模块混用）
 }
 
 @Bean
@@ -72,6 +72,8 @@ public ApplicationRunner startOutboxRelayOnReady(OutboxRelay relay) {
 }
 ```
 
+- **序列化器**：必须与所选事件总线共用同一 `IEventSerializer` 实现——RocketMQ 用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer`；Kafka 用 `io.pragmatic.ddd.kafka.KafkaEventSerializer`（不可跨模块混用）；`OutboxRelay` 反序列化重发与 `IEventManager` 共用该端口。
+- **eager 线程池**：必须是有界线程池（如 `Executors.newFixedThreadPool(n)`，或带固定大小与有界队列的 `ThreadPoolExecutor`；**不要用无界的 `newCachedThreadPool()`**）；溢出任务保持 PENDING 由 `OutboxRelay` 兜底。
 - `OutboxRelayConfig.defaultConfig()`：`pollInterval=5min`、`grace=30s`、`batchSize=200`、`maxAttempts=10`；亦 `OutboxRelayConfig.bind(source)`（键 `outbox.poll-interval` 等）。
 - `grace` 必须 > eager 推送典型耗时，否则 Relay 与 eager 抢同批导致重复发送。
 
@@ -85,8 +87,8 @@ public ApplicationRunner startOutboxRelayOnReady(OutboxRelay relay) {
 
 | 反模式 | 正确做法 |
 | --- | --- |
-| 自行 new `Fastjson2EventSerializer` | 复用 `io.pragmatic.ddd.rocketmq.Fastjson2EventSerializer` |
-| `EagerOutboxPublisher` 无界线程池 | `newFixedThreadPool(n)` 有界池 |
+| 自行 new 另一套 serializer / 跨模块混用 | 与所选事件总线共用同一实现：RocketMQ 用 `Fastjson2EventSerializer`、Kafka 用 `KafkaEventSerializer` |
+| `EagerOutboxPublisher` 无界线程池（如 `newCachedThreadPool()`） | `newFixedThreadPool(n)` 或带固定大小与有界队列的 `ThreadPoolExecutor` |
 | `OutboxRelay` 多线程调度 | `newSingleThreadScheduledExecutor` |
 | `grace` 短于 eager 耗时 | grace > eager P95 耗时 |
 | SQL/`@Transactional` 写进 `OutboxConfig` | SQL 放 XML，事务走 `TransactionOperations` |

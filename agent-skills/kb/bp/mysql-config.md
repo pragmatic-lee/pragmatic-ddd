@@ -1,6 +1,6 @@
 # BP 卡：MySQL 配置设计原则（mysql-config）
 
-> 源：`documentation/best-practices/mysql-config.md` · 派生时间：2026-11-08 · 框架版本：2.1.0
+> 源：`documentation/best-practices/mysql-config.md` · 派生时间：2026-12-19（事务由执行器经 `TransactionOperations` 编程式开启，不用 `@Transactional`） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 职责边界（JDBC 层）
 
@@ -74,7 +74,7 @@ public class MySqlConfig {
 }
 ```
 
-- 事务边界由应用层（`@Transactional`）负责编排，仓储不自行管理事务（见 `repository-design.md` §1.5）。
+- 事务边界由应用层执行器经 `TransactionOperations`（Spring 下为 `TransactionTemplate`）编程式开启，仓储不自行管理事务、不使用 `@Transactional` 注解（见 `repository-design.md` §1.5）。
 - `@EnableTransactionManagement` 不要重复加到 `MyBatisConfig`。
 
 ## 4. 配置与使用分离
@@ -88,7 +88,7 @@ public class MySqlConfig {
 | 连接参数硬编码在 Java | 从 `spring.datasource.*` 外部化读取 |
 | 依赖 `DataSourceAutoConfiguration` 隐式装配 | 显式声明数据源，启动类排除自动配置 |
 | `max-lifetime` 大于 `wait_timeout` | 严格小于，防死连接 |
-| 仓储内自管事务 | 交给应用层 `@Transactional` |
+| 仓储内自管事务 | 交给应用层执行器经 `TransactionOperations` 编程式开启事务 |
 | `@EnableTransactionManagement` 多处重复声明 | 只在数据源配置类声明一次 |
 | ORM 内容写进 `MySqlConfig` | 拆到 `MyBatisConfig` |
 

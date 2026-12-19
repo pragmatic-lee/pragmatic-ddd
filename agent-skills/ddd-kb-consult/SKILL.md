@@ -6,7 +6,7 @@ description: 咨询入口（只读答疑，不生成代码）——分两条路�
 # ddd-kb-consult（KB 咨询 / 答疑）
 
 > 类型：咨询类（只读，不产代码）
-> 版本：v1.2 · 适用框架：2.1.0
+> 版本：v1.3 · 适用框架：3.1.0-SNAPSHOT
 > 共享知识：`../USAGE.md`（使用指引）+ `../kb/`（规范卡）
 
 ## 1. 定位
@@ -44,7 +44,7 @@ description: 咨询入口（只读答疑，不生成代码）——分两条路�
 | 枚举值对象 `IEnumValue`、出入参为什么用 Integer | `bp/enum-value` + `hard-constraints`(E 系列) |
 | 操作注册表 `OperationRegistry` | `bp/operation-registry-design` |
 | 规则注册表 `BrokenRuleRegistry` | `bp/registry-design` |
-| 规则容器 `EntityRule`/`OrderRule`、`RuleCheckResult` | `bp/order-rule-pattern` |
+| 规则容器 `{Agg}Rule` / `EntityRule`、`public init()`、`RuleCheckResult` | `bp/order-rule-pattern` |
 | 领域事件建模 | `bp/event-modeling` |
 | 事件订阅（显式注册） | `bp/event-subscriber-pattern` |
 | 领域服务四分类 | `bp/domain-service` |
@@ -54,7 +54,7 @@ description: 咨询入口（只读答疑，不生成代码）——分两条路�
 | 投影读模型四角色 | `bp/projection-design` |
 | 投影基类签名（零上下文必读） | `bp/projection-api` |
 | 广播事件（一写多读） | `bp/broadcast` |
-| 外部依赖声明、ACL 网关 | `bp/dependency-declaration` |
+| 外部依赖声明、ACL 网关、实现按目标落位（跨应用边界 / 同应用内聚合） | `bp/dependency-declaration` |
 | 设计文档三级关系、一轮该产出哪几份 | `bp/design-doc-template`（流程权威）+ `bp/design-doc-semantics` + `bp/design-doc-write-template` + `bp/design-doc-read-template`；长期产物④ 另见 `bp/design-doc-accepted` |
 | 聚合业务语义文档怎么写（8 章 + 3 附录、增量写法） | `bp/design-doc-semantics` |
 | 聚合写设计文档怎么写（11 节） | `bp/design-doc-write-template` |

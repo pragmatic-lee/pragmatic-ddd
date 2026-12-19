@@ -1,6 +1,6 @@
 # BP 卡：聚合目录落地骨架（aggregate-structure）
 
-> 源：`documentation/best-practices/aggregate-structure.md` · 派生时间：2026-11-05（判据表扩至四层：新增应用层 / 实现层 12 行；骨架树补 `action/` `compensation/` `requirement/` 与 `projection/query/`；`service/` 行改注解按 category） · 框架版本：2.1.0
+> 源：`documentation/best-practices/aggregate-structure.md` · 派生时间：2026-12-19（应用层补 `dependency/`；落点表拆两类依赖适配器与广播两行；`I{Agg}{View}Projection` 修正） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 本质与定位
 
@@ -25,6 +25,7 @@
 │   ├── rule/     # 规则容器组装
 │   ├── service/  # 领域服务实现（注解按 category：EVENT_SUBSCRIBER→@Component，其余→@Service）
 │   ├── action/  compensation/ # 可补偿动作 / 兜底处理器
+│   ├── dependency/ # 同应用内其他聚合的 IDependency 实现（桥接对方应用服务）
 │   └── subscriber/ # 事件订阅登记
 ├── domain/{agg}/              # Domain：业务原子零件与契约（无 acl/ 包）
 │   ├── model/  event/  operation/  param/  rule/
@@ -32,7 +33,7 @@
 │   ├── projection/            # 投影契约（含 query/ 查询条件三族、replica/ 副本版本）
 └── infrastructure/            # Infrastructure：技术实现，落地领域层契约（类型优先）
     ├── persistent/{agg}/      # 仓储实现 + 投影（projector/searcher/reducer/replica/源/版本/对账）
-    ├── dependency/{agg}/      # 外部依赖实现（ACL 网关）；跨聚合共享放 dependency/shared/
+    ├── dependency/{agg}/      # 跨应用边界依赖实现（ACL 网关）；跨聚合共享放 dependency/shared/
     └── config/                # @Configuration 装配（MySQL/ES/MQ/Outbox）
         └── {agg}/             # 仅绑定聚合的配置进 config/{agg}/，通用放 config/ 外层
 ```
@@ -57,11 +58,12 @@
 | `application/{agg}/factory`+`updater`+`resolver` | domain-service · application-collaboration |
 | `application/{agg}/service` | domain-service |
 | `application/{agg}/action` + `compensation` | application-collaboration |
-| `application/{agg}/subscriber` | projection-design · rocketmq-config |
+| `application/{agg}/dependency` | 同应用内聚合的 `IDependency` 实现 | dependency-declaration |
+| `application/{agg}/subscriber` | event-subscriber-pattern · broadcast · projection-design |
 | `infrastructure/persistent/{agg}/repository` | repository-design · mybatis-config |
 | `infrastructure/persistent/{agg}/projection` | projection-design · elasticsearch-config |
 | `infrastructure/config`(+`config/{agg}/`) | mysql-config · mybatis-config · elasticsearch-config · rocketmq-config · outbox-config |
-| `infrastructure/dependency/{agg}`(+`shared/`) | 核心：依赖体系 · ACL 防腐层 |
+| `infrastructure/dependency/{agg}`(+`shared/`) | 跨应用边界依赖实现（ACL） · dependency-declaration |
 
 ## 3.1 类类型 → 包：落点判据（唯一权威表）
 
@@ -82,7 +84,7 @@
 | 领域服务契约 | `extends IDomainService` | `domain/{agg}/service/` | `application/` |
 | 属性计算契约 | `extends IDomainService` 且命名 `{Agg}{Prop}Calculator` | `domain/{agg}/calculator/` | `service/` |
 | 仓储抽象 | `extends AbstractRepository<ID, T>` | `domain/{agg}/repository/` | — |
-| 投影契约 | `I{Agg}{Store}Source` / `{Agg}{View}Projection` | `domain/{agg}/projection/` | `infrastructure/` |
+| 投影契约 | `I{Agg}{Store}Source` / `I{Agg}{View}Projection` | `domain/{agg}/projection/` | `infrastructure/` |
 | 应用层 Input | `@Data`，命名 `{Action}{Agg}Input`，位于 `application/` 下 | `application/{agg}/input/` | 即使实现 `IParamObject` 也不入 `domain/` |
 | 应用写服务 | `extends AbstractApplicationService` 且 `implements ICommandApplicationService` | `application/{agg}/` | `service/` |
 | 应用读服务 | `implements IQueryApplicationService`（无基类） | `application/{agg}/` | `service/` |
@@ -94,8 +96,15 @@
 | 查询条件对象 | `{Agg}{X}Query`（sealed 三族） | `domain/{agg}/projection/query/` | `model/` |
 | 仓储实现 | `extends Abstract{Agg}Repository` | `infrastructure/persistent/{agg}/repository/` | `domain/` |
 | 投影构件 | Projector / Source / Reducer / Replica / 版本 / 对账 | `infrastructure/persistent/{agg}/projection/…` | `domain/` |
-| 依赖适配器 | 实现 `I{Agg}{X}Dependency` | `infrastructure/dependency/{agg}/`（共享 `shared/`） | `application/` |
+| 依赖适配器（跨应用边界） | 实现 `I{Agg}{X}Dependency`，目标为外部系统 / 中间件 | `infrastructure/dependency/{agg}/`（共享 `shared/`） | `application/` |
+| 依赖适配器（同应用内聚合） | 实现 `I{Agg}{X}Dependency`，目标为同一应用内其他聚合，桥接对方应用服务 | `application/{agg}/dependency/` | `infrastructure/` |
+| 广播消息体 / 信封 | `{Agg}Payload` / `{Agg}BroadcastEnvelope extends AggregateMessageEnvelope` | `domain/{agg}/broadcast/` | — |
+| 广播订阅者实现 | `extends AbstractBroadcastSubscriber<T,P>` | `infrastructure/broadcast/{agg}/` | `domain/`、`application/{agg}/service/` |
 | 装配配置 | `@Configuration` | `infrastructure/config/`（聚合级 `config/{agg}/`） | `domain/` |
+
+> 两类依赖适配器的落位判据与原因见 `dependency-declaration.md` 的「实现落位决策」：跨应用边界放基础设施层（只依赖领域层契约），同应用内聚合放应用层（避免基础设施层反向依赖应用层）。同一端口类型按目标落位，不要一律塞进 `infrastructure/dependency/`。
+>
+> 广播订阅者与事件订阅者不同：事件订阅者（`EVENT_SUBSCRIBER` 契约实现）放 `application/{agg}/service/`，而广播订阅者（`AbstractBroadcastSubscriber` 子类）放基础设施层 `infrastructure/broadcast/{agg}/`——它属于对外消息通道的技术实现（见 `broadcast.md`）。
 
 - **不得简化成「只看标记接口」**：Input 与领域参数对象可实现同一个 `IParamObject`，落点仍按所在层区分。
 - **参数对象命名固定 `*Data`**（`{Agg}InitData` / `{Agg}{Action}Data`），不用 `*Param`。
@@ -129,6 +138,8 @@
 | `domain/{agg}` 出现 Spring/Mapper/MQ 导入 | 用契约 + 依赖声明 |
 | 不同聚合共享包/实体 | 目录独立，通信走领域事件 |
 | `service` 混放业务逻辑类 | 契约/实现按层分离 |
+| 同应用内聚合的 `IDependency` 实现放基础设施层 | 放 `application/{agg}/dependency/`（跨应用边界才放 `infrastructure/dependency/{agg}/`） |
+| 广播订阅者放 `application/{agg}/service/` | 放 `infrastructure/broadcast/{agg}/`（类型优先） |
 | 跳过目录骨架直接写代码 | 先初始化目录再按图索骥 |
 
 ## 7. 被读于

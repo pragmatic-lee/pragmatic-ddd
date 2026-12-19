@@ -32,7 +32,7 @@
 | 有设计文档，要生成聚合代码 | S4 `ddd-aggregate-create` | 聚合根、注册表、规则、事件、应用层 |
 | 已有聚合，要加动作 / 规则 / 订阅 | S5 `ddd-aggregate-extend` | 增量改动 |
 | 有投影设计，要生成读模型 | S6 `ddd-projection-create` | 投影 DTO、源、裁剪器、读服务 |
-| 有代码，要查合规 | S7 `ddd-code-review` | 阻断项 + 建议项 |
+| 有代码，要查合规 | S7 `ddd-code-review` | 固定报告（覆盖矩阵 + 阻断 / 建议 / 待确认 / 已接受）；可先跑 `scripts/review-precheck.sh` 收候选 |
 | 只想问规范为什么这么定 | `ddd-kb-consult` | 带出处的解释 |
 
 ## 2. 一轮的三件套（+ 一份跨轮的判决名单）

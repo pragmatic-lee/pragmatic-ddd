@@ -1,7 +1,7 @@
 # BP 卡：Kafka 配置设计原则（kafka-config）
 
-> 源：`documentation/best-practices/kafka-config.md` · 派生时间：2026-12-02（补单根分发） · 框架版本：2.3.0-SNAPSHOT
-> **版本边界**：`registerFanoutRoot` 属 `2.3.0` 新增；使用已发布 `2.2.0` 坐标时不可用。
+> 源：`documentation/best-practices/kafka-config.md` · 派生时间：2026-12-19（订阅别名口径与链接同步） · 框架版本：3.1.0-SNAPSHOT
+> **版本边界**：`registerFanoutRoot` 自 `3.0.0` 起可用（`v3.0.0` 已发布）；`2.2.0` 坐标下不可用。
 
 ## 1. 本质与定位
 
@@ -77,8 +77,8 @@ public class OrderEventTopicConfig {
 ```java
 @Configuration
 public class OrderEventSubscriberRegistry {
-    public OrderEventSubscriberRegistry(IEventRegistry evtManager, OrderDataSyncHandle handle) {
-        evtManager.registerSubscriber("es", OrderDataSyncEvent.class, handle);
+    public OrderEventSubscriberRegistry(IEventRegistry evtManager, OrderDataSyncEsProjectionHandle handle) {
+        evtManager.registerSubscriber("es-projection-on-order-data-sync", OrderDataSyncEvent.class, handle);
     }
 }
 ```

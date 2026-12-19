@@ -1,6 +1,6 @@
 # BP 卡：MyBatis 配置设计原则（mybatis-config）
 
-> 源：`documentation/best-practices/mybatis-config.md` · 派生时间：2026-11-08 · 框架版本：2.1.0
+> 源：`documentation/best-practices/mybatis-config.md` · 派生时间：2026-12-19（`SqlSessionTemplate` 加入执行器 `TransactionOperations` 事务口径） · 框架版本：3.1.0-SNAPSHOT
 
 ## 1. 职责边界（ORM 层）
 
@@ -96,7 +96,7 @@ public SqlSessionTemplate sqlSessionTemplate(SqlSessionFactory sqlSessionFactory
 }
 ```
 
-线程安全，自动参与 Spring 声明式事务，供仓储 `doInsert/doUpdate/doRemove` 使用。
+线程安全，自动加入执行器经 `TransactionOperations` 开启的当前事务中（事务由应用层执行器编程式管理，不用 `@Transactional` 注解），供仓储 `doInsert/doUpdate/doRemove` 使用。
 
 ## 5. 常见反模式
 
@@ -111,6 +111,7 @@ public SqlSessionTemplate sqlSessionTemplate(SqlSessionFactory sqlSessionFactory
 | 枚举/JSON 通道各自 new 解析器 | 只产 `TypeHandlerDeclaration`，全局组件由装配器统一构建 |
 | 自定义 handler 直接 `registry.register` 绕过声明 | 写进 `customHandlers` 声明，经装配器统一校验（同键 fail-fast / 泛型校验 / 统一注册时机） |
 | 集合声明标签与 Mapper XML 不一致 | 标签与 `<result column>` / SQL `AS` 逐字符对齐（否则运行期报错） |
+| 用 `@Transactional` 注解管理事务边界 | 由应用层执行器经 `TransactionOperations` 编程式开启；`SqlSessionTemplate` 自动加入当前事务 |
 | MySQL 用错 JSON 方言 | 显式声明 `JdbcJsonValue` Bean，或依赖自动配置探测 |
 | PG 场景仍套用 MySQL 装配 | 扫错方言 XML、未设 `databaseId` 或可空参数漏 `jdbcType`，运行期才报错；按 `postgresql-config.md` 装配 |
 

@@ -7,6 +7,7 @@
 #   BROKEN         登记的源找不到，或卡文件本身缺失
 #   UNSEEDED       source_sha / product_sha 仍为 TODO（从未回填，等于没纳入卡口）
 #   PRODUCT DRIFT  卡文件与登记的 product_sha 不符（产物被手改，违反「不反向改卡」）
+#   CHECKLIST DRIFT 评审技能维度表与 hard-constraints 约束编号集合不一致（1~27 + E1~E4）
 #
 # 源有两种形态（由条目字段 source_kind 区分，缺省 file）：
 #   file       单文件源；source 允许带 `#章节` 锚点，取锚点前的路径
@@ -42,6 +43,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import sys
 
 manifest_path, repo_root, kb_dir, mode = sys.argv[1:5]
@@ -153,4 +155,66 @@ if broken or stale or unseeded or drift:
     sys.exit(1)
 
 print(f"KB OK — {len(data.get('cards', []))} 张卡的源与产物 sha 全部一致。")
+
+# ---------- 评审清单一致性门禁（P1-4）：hard-constraints 约束编号 ↔ ddd-code-review 维度表 ----------
+hard_card = os.path.join(kb_dir, "hard-constraints.md")
+review_candidates = [
+    os.path.join(kb_dir, "..", "ddd-code-review", "SKILL.md"),
+    os.path.join(kb_dir, "..", "skills", "ddd-code-review", "SKILL.md"),
+]
+review_skill = next((os.path.normpath(p) for p in review_candidates if os.path.isfile(p)), None)
+if not os.path.isfile(hard_card):
+    print("CHECKLIST DRIFT — 缺少 hard-constraints.md，无法核对评审清单。")
+    sys.exit(1)
+if not review_skill:
+    print("CHECKLIST DRIFT — 缺少 ddd-code-review/SKILL.md，无法核对评审清单。")
+    sys.exit(1)
+
+hard_ids, hard_e = set(), set()
+for line in open(hard_card, encoding="utf-8"):
+    m = re.match(r"^\|\s*(\d{1,2})\s*\|", line)
+    if m:
+        hard_ids.add(str(int(m.group(1))))
+    m = re.match(r"^\|\s*(E\d+)\s*\|", line)
+    if m:
+        hard_e.add(m.group(1))
+
+skill_ids, skill_e = set(), set()
+in_dim_table = False
+for line in open(review_skill, encoding="utf-8"):
+    if line.startswith("| 维度 | 核对项"):
+        in_dim_table = True
+        continue
+    if not in_dim_table:
+        continue
+    if not line.strip().startswith("|"):
+        break
+    if re.match(r"^\|\s*-{2,}", line.strip()):
+        continue
+    for m in re.finditer(r"(?<![0-9A-Za-z_])(\d{1,2})(?![0-9A-Za-z_])", line):
+        n = str(int(m.group(1)))
+        if n in hard_ids:
+            skill_ids.add(n)
+    for m in re.finditer(r"\bE([1-9])\b", line):
+        e = "E" + m.group(1)
+        if e in hard_e:
+            skill_e.add(e)
+
+missing_ids = sorted(hard_ids - skill_ids, key=int)
+extra_ids = sorted(skill_ids - hard_ids, key=int)
+missing_e = sorted(hard_e - skill_e)
+extra_e = sorted(skill_e - hard_e)
+if missing_ids or extra_ids or missing_e or extra_e:
+    print("CHECKLIST DRIFT — ddd-code-review/SKILL.md 维度表与 hard-constraints.md 约束编号不一致：")
+    if missing_ids:
+        print(f"  - SKILL 维度表缺少约束编号：{', '.join(missing_ids)}")
+    if extra_ids:
+        print(f"  - SKILL 维度表多出约束编号：{', '.join(extra_ids)}")
+    if missing_e:
+        print(f"  - SKILL 维度表缺少 E 规则：{', '.join(missing_e)}")
+    if extra_e:
+        print(f"  - SKILL 维度表多出 E 规则：{', '.join(extra_e)}")
+    sys.exit(1)
+
+print(f"评审清单一致 — {len(hard_ids)} 条硬约束 + {len(hard_e)} 条 E 规则均在 ddd-code-review/SKILL.md 维度表覆盖。")
 PY

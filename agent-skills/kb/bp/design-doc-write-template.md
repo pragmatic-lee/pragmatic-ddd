@@ -1,6 +1,6 @@
 # BP 卡：聚合写设计文档模板（写模型）
 
-> 源：`documentation/best-practices/design-doc-write-template.md` · 派生时间：2026-11-02（闸门 / 回流口径不变；新增 §2 包布局需符合落点判据表、Input 固定落 `application/{agg}/input/`） · 框架版本：2.1.0
+> 源：`documentation/best-practices/design-doc-write-template.md` · 派生时间：2026-12-19（事件值分级硬规则、枚举 `IEnumValue<T>`、规则容器 `public init()`、`sqlSessionTemplate.update`、§10.6 实施备注） · 框架版本：3.1.0-SNAPSHOT
 > 流程权威：`bp.design-doc-template`（一轮四阶段、落地核对、冻结、回流矩阵、一致性校验）。
 
 ## 1. 定位
@@ -30,7 +30,7 @@
 | 7 | 聚合持久化 | 7.1 落列形态决策（值对象 / 形态 A·B / 判据 / search 列）/ 7.2 表 / 7.3 DDL / 7.4 TypeHandler / 7.5 Mapper 四片段 / 7.6 约束 |
 | 8 | 改动清单 | 步 / 改动 / 依赖 / 产出 / 可编译 / 配单测 |
 | 9 | 测试清单 | 规则单测（按消息码）/ 夹具 / 行为 / 场景 / 仓储 |
-| 10 | 对照、风险与回填 | 设计增量（纯技术 B5/B9）/ 待回流登记（业务口径 B1–B4、B6–B8、B10，标「已回 ① vN / 未回」）/ 业务待确认 / 框架签名 / 设计风险 / 实施回填 |
+| 10 | 对照、风险与回填 | 设计增量（纯技术 B5/B9）/ 待回流登记（业务口径 B1–B4、B6–B8、B10，标「已回 ① vN / 未回」）/ 业务待确认 / 框架签名 / 设计风险 / 实施备注（§10.6） |
 | 11 | 附录 | 参考资料 / 与语义文档的对应 / 框架机制参考 |
 
 条件子节不删、不重编号，正文写「本聚合不适用：{原因}」。
@@ -41,14 +41,16 @@
 
 - 聚合根 `@Getter` + `@Setter(PROTECTED)` + `@NoArgsConstructor(PROTECTED)`；禁 `@Data` / `@EqualsAndHashCode` / `@Builder`。
 - 业务方法纯赋值，无 `if + throw`、无数据组装；先 `recordOperation` 后 `collectEvent`。
-- ID 构造期已确定用即时事件，未确定才用 `() -> buildEvent(this)`，并写明判定依据。
-- 值对象 `extends ValueObject` + `equalityComponents()`；枚举 `implements IEnumValue<Integer, 自身>` + `of()`。
+- ID 构造期已确定用即时事件（默认），未确定才用 `() -> buildEvent(this)`，并写明判定依据。
+- 事件带聚合标识与订阅方判断所需的少量状态 / 属性值（判断直接用、不必回源），不带整份业务快照；写入用数据由订阅方回源取。
+- 值对象 `extends ValueObject` + `equalityComponents()`；枚举 `implements IEnumValue<T, 自身>`（`T` 按 `bp/enum-value.md` 选型判据取 `Integer` 或 `String`）+ `of(T)`。
 - **包布局必须符合 `bp/aggregate-structure.md` 落点判据表**（硬约束 15）：参数对象列 `domain/{agg}/param/`（不得列进 `model/`）、事件列 `event/`、值对象列 `model/valueobject/`、Input 列 `application/{agg}/input/`；类清单与包布局逐行对得上。
 
 **规则**
 
+- 规则容器 `{Agg}Rule extends EntityRule<{Agg}>`、注册表 `{Agg}RuleRegistry extends BrokenRuleRegistry`；规则在覆写的 `public void init()` 中 `addRule`（构造器主动调一次 `init()`；`reset()` 时也会重建）。
 - 三组固定：A 全局（总是）、B 准入（`hasOperation(PLACE)`）、C 状态前置（`hasOperation(动作)`）。
-- 组 C 全部读 `old`；容器 `requireOldEntity()=true`，`supplyOldEntity` 走仓储 `findById`。
+- 组 C 全部读 `old`；容器 `requireOldEntity()=true`，`supplyOldEntity` 走本聚合仓储端口 `findById`。
 - 覆盖对照列：编号 / 规则 / 消息码 / 组 / 激活条件 / 读取字段（写明 `old.x` 还是当前态）。
 
 **应用层**
@@ -61,11 +63,11 @@
 
 - 表边界 = 聚合边界；主表有 `version` + 四审计列 + 软删列；子表不设 `version`；无物理外键。
 - 子表差量**先 DELETE 后 INSERT**（合并 / 改数量产生同 id 先删后插）。
-- `doUpdate` 判 `affected == 0` 抛乐观锁异常；resultMap 映射 `entityDelete` 到软删列。
+- `doUpdate` 用 `sqlSessionTemplate.update("{Agg}Mapper.update", aggregate)`，判 `affected == 0` 抛乐观锁异常；resultMap 映射 `entityDelete` 到软删列。
 
 **对照与回填**
 
-- 设计增量、语义缺口、业务待确认、框架签名、设计风险、实施回填六类集中在 §10。
+- 设计增量、语义缺口、业务待确认、框架签名、设计风险、实施备注六类集中在 §10。
 - 框架签名只登记不臆造；归档前必须回填 §10.4 与 §10.6。
 
 ## 4. 代码形式比例
