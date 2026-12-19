@@ -211,6 +211,20 @@ for name in sorted(skills_meta):
             for script_name in SCRIPT_SET:
                 if "@references/scripts/" + script_name in new_text_ref:
                     need_scripts.add(script_name)
+
+    # 7.5) 模板副本内的相对链接改为纯 BP 卡片名（避免指向包内不存在的同目录文件）
+    doc_refs_dir = os.path.join(refs_dir, "docs")
+    if os.path.isdir(doc_refs_dir):
+        broken_link = re.compile(r"\[([^\]]+)\]\(\./([A-Za-z0-9_-]+)(?:\.md)?(?:#[^)]*)?\)")
+        for root_dir, _, files in os.walk(doc_refs_dir):
+            for f in files:
+                if not f.endswith(".md"):
+                    continue
+                p = os.path.join(root_dir, f)
+                text = open(p, encoding="utf-8").read()
+                new_text = broken_link.sub(lambda m: f"{m.group(1)}（`bp.{m.group(2)}`）", text)
+                if new_text != text:
+                    open(p, "w", encoding="utf-8").write(new_text)
     for script_name in sorted(need_scripts):
         src = os.path.join(skills_src, "scripts", script_name)
         if not os.path.isfile(src):

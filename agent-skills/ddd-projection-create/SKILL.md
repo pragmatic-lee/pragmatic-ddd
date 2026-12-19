@@ -99,4 +99,4 @@ description: 按 Pragmatic DDD 投影读模型规范生成查询侧：聚合→�
 
 ## 7. 防幻觉
 
-- 框架投影基类（AbstractAggregateProjector / AbstractProjectionSource / IReducer / IReadModelReplica / ProjectionSource / ReplicaKey / PageResult）的可编译方法签名以 `kb/bp/projection-api.md` 为准（零上下文场景禁止读源码时尤其以此卡为准）；生成前 Read `kb/api-contract.md`（投影段）+ `kb/bp/projection-api.md` + `kb/bp/projection-design.md`（四角色与约束）。KB 自足，不依赖外部示例工程。
+- 框架投影基类（AbstractAggregateProjector / AbstractProjectionSource / IReducer / IReadModelReplica / ProjectionSource / ReplicaKey / PageResult）的可编译方法签名以 `kb/bp/projection-api.md` 为准（零上下文场景禁止读源码时尤其以此卡为准）；生成前 Read `kb/api-contract.md`（投影段）+ `kb/bp/projection-api.md` + `kb/bp/projection-design.md`（四角色与约束）。

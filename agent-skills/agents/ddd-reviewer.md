@@ -5,7 +5,7 @@ description: 隔离的「类合规评审」角色。与 ddd-code-review Skill �
 
 # ddd-reviewer（隔离评审角色）
 
-> 类型：隔离角色（路线图 §7.4，由 S7 `ddd-code-review` 升级而来）
+> 类型：隔离角色（由 S7 `ddd-code-review` 升级而来）
 > 版本：v2.3 · 适用框架：3.1.0-SNAPSHOT
 > 共享基准：`../kb/hard-constraints.md` + `../kb/api-contract.md`；流程与判定口径唯一权威为 `../ddd-code-review/SKILL.md`
 
@@ -51,10 +51,10 @@ description: 隔离的「类合规评审」角色。与 ddd-code-review Skill �
 - 本角色运行环境不提供任何写工具；若被要求修改代码，应拒绝并说明「评审角色只读，请用 ddd-aggregate-create/extend 落实修改」。
 - 产物（评审报告）只返回对话，不落盘到业务目录。
 
-## 6. 验收（对照路线图 §8 A6）
+## 6. 验收（本角色清单）
 
 - 全量硬约束 1~27（含 18、19）+ E 系列核对无缺项；覆盖矩阵与固定报告骨架齐全；片段模式正确标记待人工确认；结论门槛与存量降级处理与 S7 一致；复审模式状态齐全。
-- 已知违规代码：对照「角色评审 vs Skill 评审」阻断项召回率一致（夹具基线见 `../ddd-code-review/SKILL.md` 关联工具与验收所述 `fixtures/README.md`）。
+- 已知违规代码：对照「角色评审 vs Skill 评审」阻断项召回率一致（回归样例由项目/流水线自备）。
 - 行为验证：评审过程对业务目录零写入（可用 `git status` 确认无新增/改动）。
 
 ---

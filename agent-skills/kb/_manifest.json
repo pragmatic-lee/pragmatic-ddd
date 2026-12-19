@@ -296,7 +296,7 @@
       "path": "api-contract.md",
       "source": "pragmatic-ddd framework sources (java + poms)",
       "source_sha": "c68344c29d6dd86bf53e6c3914e3895b1b3015211fefe16cb8f7344d80efa697",
-      "product_sha": "f227e9219fb8952e02c399d29eb21fc1a5cbe0f37c89ed29f085d2c65016e856",
+      "product_sha": "77d28f25826c4a78bb7a8f6efa286d492436560812c013dc0f909ed69051a19c",
       "source_kind": "code-tree",
       "source_globs": [
         "pragmatic-ddd-*/src/main/java/**/*.java",

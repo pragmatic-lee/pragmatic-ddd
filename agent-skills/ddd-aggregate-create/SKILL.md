@@ -18,7 +18,7 @@ description: 按 Pragmatic DDD 规范从零生成一个完整聚合：聚合根�
 - **前置条件清单**：执行器选型、数据源、总线、Outbox 等项未确认时，对应部分不生成（见 `bp.design-doc-prerequisites`）。
 - 必须先有 S2 产出的目录骨架（或用户已有包结构）。无骨架时先建议跑 S2。
 - 生成前 Read 知识包：`kb/hard-constraints.md`、`kb/api-contract.md`、`kb/bp/aggregate-structure.md`（**包落点唯一权威**，每个新类落哪个包一律查其落点判据表）、`kb/bp/aggregate-design.md`、`kb/bp/operation-registry-design.md`、`kb/bp/registry-design.md`、`kb/bp/order-rule-pattern.md`、`kb/bp/event-modeling.md`、`kb/bp/enum-value.md`、`kb/bp/application-collaboration.md`、`kb/bp/repository-design.md`。
-- 拿不准任何签名 → 先 Read `kb/api-contract.md`（含全限定 import + 精确方法签名）；骨架/范式类疑问 Read 对应 `kb/bp/*.md`。**KB 自足，不依赖任何外部示例工程**，禁止臆造。
+- 拿不准任何签名 → 先 Read `kb/api-contract.md`（含全限定 import + 精确方法签名）；骨架/范式类疑问 Read 对应 `kb/bp/*.md`。禁止臆造。
 
 ## 执行步骤（五步生成）
 
@@ -79,7 +79,6 @@ description: 按 Pragmatic DDD 规范从零生成一个完整聚合：聚合根�
 - 任何框架类/方法签名不确定 → 先 Read `kb/api-contract.md`（权威符号表，含全限定 import）或对应主题卡 `kb/bp/*.md`，禁止臆造。
 - 注册表类必须 `public`；聚合根禁用 `@Data`；`operationRegistry()` 返回非 null 即启用操作体系。
 
-## 验收（对照路线图 §8）
+## 验收（本 Skill 清单）
 
 - A2 `mvn compile` 通过；A3 硬约束全量 + E 系列零违反、零幻觉符号。
-- A4 基准回归（**仅仓库内验证**，第三方无需执行）：用本 Skill 从零重建 `examples/order-example` 的 Order 聚合，逐文件 diff 与 `examples/order-example` 结构一致。该示例工程属本仓库，**不属于 KB 发布范围**。

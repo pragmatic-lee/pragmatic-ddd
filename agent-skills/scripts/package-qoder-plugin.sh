@@ -79,6 +79,21 @@ cp "$REPO_ROOT/documentation/best-practices/aggregate-database-design.md" \
    "$STAGE/reference/best-practices/"
 find "$STAGE/kb" "$STAGE/scripts" "$STAGE/reference" -name '.DS_Store' -delete
 
+# ---------- 模板副本内的相对链接改为纯 BP 卡片名（避免指向包内不存在的同目录文件） ----------
+python3 - "$STAGE/reference/best-practices" <<'PY'
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+pattern = re.compile(r"\[([^\]]+)\]\(\./([A-Za-z0-9_-]+)(?:\.md)?(?:#[^)]*)?\)")
+for path in sorted(root.glob("*.md")):
+    text = path.read_text(encoding="utf-8")
+    new_text = pattern.sub(lambda m: f"{m.group(1)}（`bp.{m.group(2)}`）", text)
+    if new_text != text:
+        path.write_text(new_text, encoding="utf-8")
+PY
+
 # ---------- plugin.json（name 必填，其余元信息可选） ----------
 cat > "$STAGE/.qoder-plugin/plugin.json" <<EOF
 {

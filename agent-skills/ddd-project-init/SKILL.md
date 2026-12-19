@@ -62,7 +62,7 @@ docs/design/
 
 理由：数据库 / 总线 / Outbox 等选择在 S3 装配时才用，但必须在项目起点就形成待确认清单与目录骨架，否则 S3 / S4 会被迫「默认选型」，设计文档也无处安放。
 
-目录约定见 `docs/design/agent-skills/文档产物目录规划-v2.md`。
+目录约定以本步骤 3.6 的骨架与 `kb/bp/design-doc-prerequisites.md`、`kb/bp/design-doc-template.md` 为准。
 
 ### 3.7 自检 + 交付
 
@@ -94,4 +94,4 @@ docs/design/
 
 - 模块坐标以 `kb/api-contract.md`「坐标（Maven）」段为准：`groupId=com.pragmatic-ddd`，artifactId 清单以 `pragmatic-ddd-bom/pom.xml` 的 `<dependencyManagement>` 为**唯一权威**，BOM 未列出的模块名一律不得使用。
 - **groupId 与包前缀不通用**：pom 写 `com.pragmatic-ddd`，`import` 用 `io.pragmatic.ddd.*`，不得互推。
-- 第三方工程无法 Read 框架仓库时，以上述卡为唯一源，不臆测模块名。
+- 以上述卡为唯一源，不臆测模块名。

@@ -113,6 +113,21 @@ for md in sorted(root.glob("ddd-*/SKILL.md")):
             raise SystemExit(f"[reference] {md.parent.name} 引用不存在：{ref}")
 PY
 
+# ---------- 模板副本内的相对链接改为纯 BP 卡片名（避免指向包内不存在的同目录文件） ----------
+python3 - "$STAGE/agent-skills/reference/best-practices" <<'PY'
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+pattern = re.compile(r"\[([^\]]+)\]\(\./([A-Za-z0-9_-]+)(?:\.md)?(?:#[^)]*)?\)")
+for path in sorted(root.glob("*.md")):
+    text = path.read_text(encoding="utf-8")
+    new_text = pattern.sub(lambda m: f"{m.group(1)}（`bp.{m.group(2)}`）", text)
+    if new_text != text:
+        path.write_text(new_text, encoding="utf-8")
+PY
+
 # ---------- README：产物用使用者版（维护者版只留在仓库，不进包） ----------
 python3 - "$STAGE/agent-skills" <<'PY'
 import pathlib
