@@ -1,4 +1,4 @@
-# Pragmatic DDD · AI Skills 与知识包（v2.9 · KB v3.9）
+# Pragmatic DDD · AI Skills 与知识包（v2.10 · KB v3.10）
 
 > **使用说明看 [`USAGE.md`](./USAGE.md)**（我现在该用哪个、说句话会触发什么、四份文档怎么协作）。
 > **安装到其他智能体看 [`INSTALL.md`](./INSTALL.md)**（目录依赖、三种安装方式、版本自检）。
@@ -120,6 +120,6 @@ agent-skills/
 
 ---
 
-> **版本**：v2.9（KB v3.9：文档命名与落位口径统一入 KB；`hard-constraints` 修正 2/3/7/12/16/17 并新增 20~27；`api-contract` 坐标升至已发布 `3.0.0`（开发版 `3.1.0-SNAPSHOT` 新增能力暂不收录）；`bp.projection-api` 复核签名未变；36 张 bp 卡，共 38 张；派生自 documentation/best-practices/ 与 pragmatic-ddd 源码 + pom；本轮未重跑 A7）
+> **版本**：v2.10（KB v3.10：值对象抽取能力补齐 —— `value-object` 新增「何时抽成值对象」判据；① 语义文档 §2.4 值对象（业务概念分组）与 ② 写聚合文档 §2.5 字段分组与值对象抽取决策表双层落点；`ddd-modeling-guide` 新增值对象识别步骤、`ddd-design-doc` 验收 14 条、`ddd-code-review` 步骤 5 对账新增值对象抽取决策项（不阻断、不做代码级启发式候选检测）；重蒸馏 `bp.value-object` / `bp.design-doc-semantics` / `bp.design-doc-write-template`；36 张 bp 卡，共 38 张）
 > **状态**：草稿，待按上方验收项走查
 > **适用框架版本**：3.1.0-SNAPSHOT（KB 跟踪 main；Maven 消费坐标取已发布 3.0.0；开发版新增能力暂不收录；以 `kb/_manifest.json` 的 `framework_version` 为单一权威）

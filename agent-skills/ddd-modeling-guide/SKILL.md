@@ -8,7 +8,7 @@ description: 聚合建模引导（长线 P2）——通过多轮问答帮助确�
 > 类型：P2（建模引导，长线）
 > 版本：v2.1 · 适用框架：3.1.0-SNAPSHOT
 > 共享知识：`../kb/`（只读引用，见 `../kb/README.md`）
-> 关联：`../kb/bp/aggregate-design.md` · `../kb/bp/aggregate-database-design.md` · `../kb/bp/entity-design.md`
+> 关联：`../kb/bp/aggregate-design.md` · `../kb/bp/aggregate-database-design.md` · `../kb/bp/entity-design.md` · `../kb/bp/value-object.md`
 
 ## 1. 定位
 
@@ -42,14 +42,20 @@ description: 聚合建模引导（长线 P2）——通过多轮问答帮助确�
   - 子实体是否随父聚合存在、无独立访问？（是 → 同聚合子表；否 → 独立聚合）
 - 参考：`kb/bp/aggregate-database-design.md` §2（一表/多表判定）、`entity-design.md`（实体 vs 值对象）。
 
-### 步骤 4：引用方式决策
+### 步骤 4：值对象识别（字段分组）
+
+- 把聚合根 / 子实体上的字段按「是否共同表达一个业务概念」分组，按 `kb/bp/value-object.md` 的抽取判据三问逐个定性：不抽（保持平铺）/ 值对象 / 枚举 / 子实体。
+- 每个多字段组都要有结论和理由；不抽也要记录理由（如单值标识符、有限常量枚举、无业务概念内聚），不得只列已抽出的值对象。
+- 业务概念分组是 ① 语义文档 §2.4 的输入，抽取结论是 ② 写聚合文档 §2.5 的输入。
+
+### 步骤 5：引用方式决策
 
 - 跨聚合：只持 ID 引用（约束 13），不持对象。
 - 聚合内子实体：`TrackedList` + 独立子表；无身份值对象：并入父表（默认 JSON 列，具体落列形态按 A/B 判据，见 `aggregate-database-design.md`）。
 
-### 步骤 5：产出建模决策表
+### 步骤 6：产出建模决策表
 
-- 用 `templates/modeling-worksheet.md` 记录：聚合清单 / 成员 / 不变性 / 事务边界 / 跨聚合交互 / 表设计。
+- 用 `templates/modeling-worksheet.md` 记录：聚合清单 / 成员 / 不变性 / 事务边界 / 值对象字段分组与候选 / 跨聚合交互 / 表设计。
 - 交付结论给用户，并指向 S2/S4 落地。
 
 ## 4. 生成规则
@@ -66,16 +72,17 @@ description: 聚合建模引导（长线 P2）——通过多轮问答帮助确�
 | 跨聚合持对象引用 | 只持 ID（约束 13） |
 | 把最终一致当强一致 | 跨聚合走领域事件 |
 | 无身份值对象建子表 | 并入父表列（默认 JSON；按 A/B 判据） |
+| 多字段共同表达业务概念却平铺为散字段 | 按 `value-object.md` 判据抽值对象；不抽须写明理由 |
 | 子实体被他聚合独立访问却塞同聚合 | 提为独立聚合 |
 
 ## 6. 防幻觉
 
-- 边界/聚合度判据以 `aggregate-design.md` / `aggregate-database-design.md` / `entity-design.md` / `hard-constraints.md` 为准。
+- 边界/聚合度判据以 `aggregate-design.md` / `aggregate-database-design.md` / `entity-design.md` / `hard-constraints.md` 为准；值对象抽取判据以 `value-object.md` 为准。
 
 ## 7. 验收
 
-- 产出 `modeling-worksheet.md` 决策表，字段完整。
-- 结论与「小聚合 / 跨聚合只持 ID / 表边界=聚合边界」原则一致。
+- 产出 `modeling-worksheet.md` 决策表，字段完整（含值对象字段分组与候选）。
+- 结论与「小聚合 / 跨聚合只持 ID / 表边界=聚合边界」原则一致；每个多字段组都有抽取结论与理由。
 - 用户确认后可由 S4 落地，无返工。
 
 ---

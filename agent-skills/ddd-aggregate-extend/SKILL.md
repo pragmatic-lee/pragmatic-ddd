@@ -50,6 +50,7 @@ description: 在已存在的 Pragmatic DDD 聚合上做"扩展"：新增业务�
 ### 3.4 新增子实体 / 值对象
 
 - 子实体 `extends AbstractEntity<ID>` **落 `domain/{agg}/model/`**，挂 `TrackedList` 到聚合根；值对象实现 `IValueObject` **落 `domain/{agg}/model/valueobject/`**（`private final` + 不可变，禁用 `@Data`——见 `value-object.md`；硬约束 15）。
+- 新增字段按 ② §2.5 字段分组与值对象抽取决策表落代码：结论为「值对象」的抽类，结论「不抽」的保持平铺，不自行加类；判据见 `value-object.md` §4。
 - 建表：子实体独立子表 + 逻辑外键索引；值对象并入父表列（默认 JSON，按 A/B 判据决定是否展开——见 `aggregate-database-design.md`）。
 
 ### 3.5 新增投影副本源
